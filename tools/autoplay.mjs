@@ -72,10 +72,12 @@ function play(seed, hero = 0, levels = [1, 0, 0, 0, 0, 0]) {
   };
   const all = new Set(ev.map((e) => e[1]));
   const first30 = sales.filter((t) => t <= 30).length, last30 = sales.filter((t) => t > end - 30).length;
+  // 締め（解体後の殺到）を除いた参考値：解体の直前30秒
+  const clear = g.log.clear ?? end, pre30 = sales.filter((t) => t > clear - 30 && t <= clear).length;
   return {
     seed, over: g.over, end, clear: g.log.clear, sold: g.sold, rated: g.rated, medal: g.medal || "なし",
     buy: [g.log.buy1, g.log.buy2, g.log.buy3], topple: g.log.topple, crash: g.log.crash,
-    first30, last30, ratio: last30 / Math.max(1, first30),
+    first30, last30, ratio: last30 / Math.max(1, first30), pre30, preRatio: pre30 / Math.max(1, first30),
     calmAll: gaps(all).calm, calmPlayer: gaps(PLAYER).calm, rewardGap: gaps(REWARD).max,
     stalls: g.stalls, left: g.fieldLeft, stock: g.stock, magic: g.magicCount,
   };
@@ -92,6 +94,7 @@ const report = {
   firstBuy: stat((r) => r.buy[0]), buy2: stat((r) => r.buy[1]), buy3: stat((r) => r.buy[2]),
   firstTopple: stat((r) => r.topple, 2), firstCrash: stat((r) => r.crash, 2),
   first30: stat((r) => r.first30, 0), last30: stat((r) => r.last30, 0), ratio: stat((r) => r.ratio, 2),
+  pre30: stat((r) => r.pre30, 0), preRatio: stat((r) => r.preRatio, 2),
   calmAll: stat((r) => r.calmAll * 100), calmPlayer: stat((r) => r.calmPlayer * 100), rewardGap: stat((r) => r.rewardGap, 2),
   clear: stat((r) => r.clear), end: stat((r) => r.end), sold: stat((r) => r.sold, 0), rated: stat((r) => r.rated, 0),
   medals, stallCount: stalls.length, stallRuns: new Set(stalls.map((s) => s.seed)).size,
@@ -107,6 +110,8 @@ else {
     ["最初の30秒の販売数", report.first30],
     ["最後の30秒の販売数", report.last30],
     ["倍率（最後÷最初）", report.ratio],
+    ["参考：解体直前30秒の販売数（締めを除く）", report.pre30],
+    ["参考：その倍率", report.preRatio],
     ["無風時間の割合 %（全イベント）", report.calmAll],
     ["無風時間の割合 %（プレイヤー起因のみ）", report.calmPlayer],
     ["ごほうびの間隔の最大値 秒", report.rewardGap],
