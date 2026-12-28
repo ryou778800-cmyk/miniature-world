@@ -274,7 +274,7 @@ if (only.includes("routes")) {
   }
   { // I：メダルの境界
     const R = "I メダルの境界", m = (sold, time) => { const g = new Game(); g.sold = sold; g.clearTime = time; return g.medal || "なし"; };
-    const cases = [[230, 150, "金"], [230, 150.1, "銀"], [229, 100, "銀"], [180, 180, "銀"], [180, 180.1, "銅"], [179, 100, "銅"], [120, 999, "銅"], [119, 100, "なし"], [300, 400, "銅"]];
+    const cases = [[260, 150, "金"], [260, 150.1, "銀"], [259, 100, "銀"], [180, 180, "銀"], [180, 180.1, "銅"], [179, 100, "銅"], [120, 999, "銅"], [119, 100, "なし"], [300, 400, "銅"]];
     for (const [n, t, want] of cases) { const got = m(n, t); add(R, `${n}台・${t}秒 → ${want}`, got === want, got); }
   }
   result.routes = checks;
