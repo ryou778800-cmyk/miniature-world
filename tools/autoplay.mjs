@@ -63,6 +63,11 @@ export function makeBot(g, seed, opt = {}) {
   };
 }
 
+// 売り切りの確認：出た素材（2個で1台）がすべて販売になり、余りは1個以下、保険の精算も動いていないこと
+function soldOut(g) {
+  const spare = g.dropped - CFG.recipe * g.sold;
+  return { ok: g.over && g.backlog === 0 && spare === g.stock && spare < CFG.recipe && g.settled === 0, spare, backlog: g.backlog, settled: g.settled, dropped: g.dropped };
+}
 const REWARD = new Set(["sale", "crash", "buy", "break", "final"]);
 const PLAYER = new Set(["hit", "topple", "crash", "pick", "deposit", "craft", "buy", "break", "final", "loco"]);
 function play(seed, { hero = 0, levels = [1, 0, 0, 0, 0, 0], opt = {}, probe } = {}) {
@@ -90,7 +95,7 @@ function play(seed, { hero = 0, levels = [1, 0, 0, 0, 0, 0], opt = {}, probe } =
     buy: [g.log.buy1, g.log.buy2, g.log.buy3], topple: g.log.topple, crash: g.log.crash,
     first30, last30, ratio: last30 / Math.max(1, first30), pre30, preRatio: pre30 / Math.max(1, first30),
     calmAll: gaps(all).calm, calmPlayer: gaps(PLAYER).calm, rewardGap: gaps(REWARD).max,
-    stalls: g.stalls, left: g.fieldLeft, stock: g.stock, magic: g.magicCount, facilityAtClear: g.bought[2] >= 0 && g.bought[2] <= clear,
+    stalls: g.stalls, left: g.fieldLeft, stock: g.stock, magic: g.magicCount, soldOut: soldOut(g), finaleLen: end - clear, facilityAtClear: g.bought[2] >= 0 && g.bought[2] <= clear,
   };
 }
 const sorted = (list, f) => list.map(f).filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
@@ -115,6 +120,8 @@ if (only.includes("main")) {
     calmAll: stat((r) => r.calmAll * 100), calmPlayer: stat((r) => r.calmPlayer * 100), rewardGap: stat((r) => r.rewardGap, 2),
     clear: stat((r) => r.clear), end: stat((r) => r.end), sold: stat((r) => r.sold, 0), bonus: stat((r) => r.bonus, 0),
     medals: tally(out, (r) => r.medal), facilityAtClear: out.filter((r) => r.facilityAtClear).length,
+    finaleLen: stat((r) => r.finaleLen), unsoldRuns: out.filter((r) => !r.soldOut.ok).length, settledRuns: out.filter((r) => r.soldOut.settled).length,
+    under5: out.filter((r) => r.preRatio < 5).length,
     stallCount: stalls.length, stallRuns: new Set(stalls.map((s) => s.seed)).size, detail: asJson ? out : undefined,
   });
   if (!asJson) {
@@ -128,12 +135,14 @@ if (only.includes("main")) {
     line("【締めを含む】最後の30秒の販売数", report.last30);
     line("【締めを含む】販売倍率", report.ratio);
     line("【通常プレイ】解体直前30秒の販売数", report.pre30);
-    line("【通常プレイ】販売倍率", report.preRatio);
+    line("【通常プレイ】販売倍率", `${report.preRatio}　5倍未満の回 ${report.under5} / ${report.runs}`);
     line("無風時間の割合 %（全イベント）", report.calmAll);
     line("無風時間の割合 %（プレイヤー起因）", report.calmPlayer);
     line("ごほうびの間隔の最大値 秒", report.rewardGap);
     line("解体タイム（最後の一撃）秒", report.clear);
     line("締めの終了 秒", report.end);
+    line("締めの長さ 秒", report.finaleLen);
+    line("売り残して終わった回", `${report.unsoldRuns} / ${report.runs}（保険の精算が動いた回 ${report.settledRuns}）`);
     line("販売台数", report.sold);
     line("巻き込みボーナス 個", report.bonus);
     line("メダルの分布", JSON.stringify(report.medals));
@@ -162,9 +171,9 @@ if (only.includes("tiers")) {
       if (o.leave != null) { opt.plan = {}; opt.target = (g) => { opt.plan.noField = g.fieldLeft <= g.fieldTotal * o.leave; }; }
       out.push(play(500 + i, { opt }));
     }
-    const row = { name, clear: mid(out, (r) => r.clear), sold: mid(out, (r) => r.sold), soldMin: sorted(out, (r) => r.sold)[0], soldMax: sorted(out, (r) => r.sold).pop(), medals: tally(out, (r) => r.medal), cleared: out.filter((r) => r.over).length, stalls: out.reduce((s, r) => s + r.stalls.length, 0) };
+    const row = { name, clear: mid(out, (r) => r.clear), sold: mid(out, (r) => r.sold), soldMin: sorted(out, (r) => r.sold)[0], soldMax: sorted(out, (r) => r.sold).pop(), medals: tally(out, (r) => r.medal), cleared: out.filter((r) => r.over).length, unsold: out.filter((r) => !r.soldOut.ok).length, stalls: out.reduce((s, r) => s + r.stalls.length, 0) };
     result.tiers.push(row);
-    if (!asJson) console.log(`${name.padEnd(16, "　")} 解体 ${row.clear.toFixed(1)}秒　販売 ${row.sold}台（${row.soldMin}〜${row.soldMax}）　${JSON.stringify(row.medals)}　クリア ${row.cleared}/${n}　スタック ${row.stalls}`);
+    if (!asJson) console.log(`${name.padEnd(16, "　")} 解体 ${row.clear.toFixed(1)}秒　販売 ${row.sold}台（${row.soldMin}〜${row.soldMax}）　${JSON.stringify(row.medals)}　クリア ${row.cleared}/${n}　売り残し ${row.unsold}　スタック ${row.stalls}`);
   }
 }
 
@@ -181,6 +190,8 @@ if (only.includes("routes")) {
     add(route, "そのあと普通に遊ぶと最後まで終わる", s.g.over && s.g.loco.done >= 0, `解体 ${s.g.clearTime?.toFixed(1)}秒・販売 ${s.g.sold}台・メダル ${s.g.medal || "なし"}`);
     add(route, "解体の時点で設備が動いている（締めが成立）", s.g.bought[2] >= 0 && s.g.bought[2] <= s.g.clearTime && s.ev.final === 1);
     add(route, "スタックなし", s.g.stalls.length === 0, `${s.g.stalls.length} 件`);
+    const so = soldOut(s.g);
+    add(route, "売れるものをすべて売り切って終わる", so.ok, `販売 ${s.g.sold}台＝出た素材 ${so.dropped}個÷${CFG.recipe}・余り ${so.spare}個・締め ${(s.g.time - s.g.clearTime).toFixed(1)}秒・保険の精算 ${so.settled}台`);
   };
 
   { // A：何も買わずに、素手で機関車から触る
@@ -271,6 +282,47 @@ if (only.includes("routes")) {
     add(R, "設備なしでは最後の一撃が通らない", g.loco.done < 0 && g.finale < 0);
     g.rank = 3; sw(core(g), false);
     add(R, "設備を買ったあとは最後の一撃が通る", g.loco.done >= 0 && g.finale >= 0);
+  }
+  // J：再監査で指摘された経路。正しい順番のまま、設備を買う前に壊し尽くして素材をためる
+  //    斧 → 運搬担当 →（作業台に寄らず）原っぱと機関車の車輪・車体をすべて壊す → 作業台で設備の資金を作る → 設備 → すぐ最後の一撃
+  for (let k = 1; k <= 5; k++) {
+    const R = `J${k} 壊し尽くしてから設備を買い、すぐ最後の一撃`, s = mk(20 + k);
+    run(s, () => s.g.rank === 2, 300);
+    s.opt.plan = { noBuy: true };
+    s.opt.target = (g) => g.closest(g.p, (o) => !g.sealed(o));
+    run(s, () => !s.g.closest(s.g.p, (o) => !s.g.sealed(o)), 900);
+    const tBroke = s.g.time, sold0 = s.g.sold;
+    s.opt.plan = {}; s.opt.target = null;
+    run(s, () => s.g.rank === 3, 900);
+    s.opt.target = (g) => (g.finale < 0 ? core(g) : null);
+    run(s, () => s.g.finale >= 0, 900);
+    const waiting = s.g.backlog;
+    let at20 = null;   // 旧判定（最後の一撃から20秒で終了）だったら何台で終わっていたか
+    while (!s.g.over && s.g.time < 900) { const [ix, iz] = s.bot(DT); s.g.tick(DT, ix, iz); if (at20 == null && s.g.time - s.g.finale > 20) at20 = s.g.sold; }
+    at20 ??= s.g.sold;
+    const so = soldOut(s.g), b = s.g.bought;
+    add(R, "購入は正しい順番・最後の一撃は設備のあと", b[0] < b[1] && b[1] < b[2] && b[2] <= s.g.clearTime && s.ev.final === 1, `壊し終わり ${tBroke.toFixed(1)}秒（それまでの販売 ${sold0}台）→ 設備 ${b[2].toFixed(1)}秒 → 最後の一撃 ${s.g.clearTime.toFixed(1)}秒`);
+    add(R, "締めに完成前の分が大量に残る進め方になっている", waiting > 150, `最後の一撃の時点で未販売 ${waiting}台ぶん`);
+    add(R, "売れるものをすべて売り切って終わる", so.ok, `販売 ${s.g.sold}台＝出た素材 ${so.dropped}個÷${CFG.recipe}・余り ${so.spare}個・締め ${(s.g.time - s.g.clearTime).toFixed(1)}秒・保険の精算 ${so.settled}台`);
+    add(R, "（参考）旧判定の20秒打ち切りとの差", true, `旧判定なら ${at20}台で終了＝消失 ${s.g.sold - at20}台 → 修正後 ${s.g.sold}台・メダル ${s.g.medal || "なし"}`);
+    add(R, "スタックなし", s.g.stalls.length === 0, `${s.g.stalls.length} 件`);
+  }
+  { // K：保険の精算（モデルを直接操作）。締めの途中で流れを止めても、残りを切り捨てずに数える
+    const R = "K 締めが止まったときの保険", s = mk(31);
+    run(s, () => s.g.finale >= 0 && s.g.time - s.g.finale > 1.5, 900);
+    const g = s.g, want = g.sold + g.backlog;
+    g.produce = () => {}; g.wait = 1e9;   // 加工と販売をわざと止める
+    run(s, () => false, 900);
+    add(R, "8秒進まなければ終了し、残りはすべて販売に数える", g.over && g.sold === want && g.settled > 0 && g.backlog === 0, `止めた時点の販売＋残り ${want}台 → 終了時 ${g.sold}台（うち保険の精算 ${g.settled}台）`);
+  }
+  { // L：素材が1個だけ余る場合（2個で1台）でも終われる
+    const R = "L 素材が1個だけ余る", s = mk(32);
+    run(s, () => s.g.finale >= 0, 900);
+    s.g.stock += 1; s.g.dropped += 1;   // 素材を1個足して奇数／偶数を入れ替える
+    const s2 = mk(32); run(s2, () => false, 900);
+    run(s, () => false, 900);
+    const a = s.g.dropped - CFG.recipe * s.g.sold, b2 = s2.g.dropped - CFG.recipe * s2.g.sold;
+    add(R, "余りが1個の回でも締めが終わる", s.g.over && s2.g.over && [a, b2].includes(1) && [a, b2].includes(0) && s.g.settled === 0 && s2.g.settled === 0, `余り ${b2}個の回：販売 ${s2.g.sold}台／余り ${a}個の回：販売 ${s.g.sold}台（どちらも保険の精算 0台）`);
   }
   { // I：メダルの境界
     const R = "I メダルの境界", m = (sold, time) => { const g = new Game(); g.sold = sold; g.clearTime = time; return g.medal || "なし"; };

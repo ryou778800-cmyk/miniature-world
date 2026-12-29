@@ -139,7 +139,7 @@ class Game {
     this.rank = 0; this.stock = 0; this.work = 0; this.made = 0; this.goods = 0;
     this.sold = 0; this.coins = 0; this.spent = 0; this.paid = 0;
     this.inbound = 0; this.outbound = 0; this.stand = 0; this.payTime = 0; this.locked = false; this.wait = 0; this.lastSale = -2; this.lastMake = -2;
-    this.time = 0; this.harvest = 0; this.falls = 0; this.bought = [-9, -9, -9];
+    this.time = 0; this.harvest = 0; this.dropped = 0; this.settled = 0; this.falls = 0; this.bought = [-9, -9, -9];
     this.magicCount = 0; this.cooldown = 0; this.charging = false; this.charged = 0; this.big = false;
     this.slow = 0; this.frozen = false; this.finale = -1; this.over = false; this.stream = 0;
     this.stalls = []; this.lastActivity = 0; this.lastArrow = 0; this.until = 3; this.hint = null; this.flag = ""; this.told = 0;
@@ -162,6 +162,12 @@ class Game {
   get craftTime() { return this.facility ? (CFG.machineTime * (this.finale >= 0 ? 0.3 : 1)) / this.flow : CFG.craftTime / this.perk.craft; }
   get saleTime() { return this.facility ? (CFG.saleTime[1] * (this.finale >= 0 ? 0.28 : 1)) / this.flow : CFG.saleTime[0] / this.perk.sale; }
   get coinPer() { return CFG.coin + this.perk.tip; }
+  // まだ売れる台数：床・運搬中・手持ち・カート・作業台の素材（2個で1台）と、売り場へ向かう／並んでいる完成品
+  get backlog() {
+    let parts = this.drops.length + this.stock + this.cart.load + this.p.parts, goods = this.goods;
+    for (let o of this.flights) { if (o.kind === "part") parts += o.n; else if (o.kind === "train") goods += o.n; }
+    return Math.floor(parts / CFG.recipe) + goods;
+  }
   get shelfFree() { return this.facility ? 99 : CFG.shelf - this.goods - this.outbound; }
   get win() { return this.loco.done >= 0; }
   get overtime() { return this.time > CFG.duration; }
@@ -322,6 +328,7 @@ class Game {
   // ---- 素材（床に落ちる。拾う／カートが集める） ----
   drop(x, z, from, delay = 0) {
     x = Math.max(-5.85, Math.min(5.85, x)); z = Math.max(-12.95, Math.min(-2.6, z));
+    this.dropped++;
     this.drops.push({ x, z, from, t0: this.time + delay, t1: this.time + delay + 0.32, tint: Math.floor(this.rnd() * 4), rot: this.rnd() * 3 });
   }
   collect(e, holder, radius, cap) {
@@ -584,10 +591,31 @@ class Game {
           let d = this.drops.splice(k, 1)[0];
           this.travel("part", spot(d), TRAY, 1, 0.5 + C(d, TRAY) * 0.02, () => { this.stock++; });
         }
+        // 職人の手持ちとカートの荷も、歩いて届けるのを待たずに工房へ飛ばす（売り残しを出さない）
+        for (let [o, key] of [[this.p, "parts"], [this.cart, "load"]]) {
+          let n = o[key];
+          if (!n) continue;
+          o[key] = 0; this.inbound += n;
+          this.travel("part", spot(o), TRAY, n, 0.4, () => { this.inbound -= n; this.stock += n; });
+        }
       }
-      let busy = this.drops.length || this.flights.length || this.goods || this.cart.load || (this.facility && this.stock >= CFG.recipe);
-      if (t > 20 || (t > 2.6 && !busy)) { this.over = true; this.mark("end"); }
+      // 終了は「売れるものを売り切ったとき」。時間では切らない（素材が1個だけ余るのは可：2個で1台）
+      let busy = this.drops.length || this.flights.length || this.backlog;
+      if (t > 2.6 && !busy) { this.over = true; this.mark("end"); }
+      // 保険：万一 8秒間なにも進まなくなったら、残りを切り捨てずに全部売ったことにして終える
+      let sign = [this.drops.length, this.flights.length, this.stock, this.goods, this.sold, this.made].join("/");
+      if (sign !== this.endSign) { this.endSign = sign; this.endMoved = this.time; }
+      if (!this.over && this.time - this.endMoved > 8) this.settle();
     }
+  }
+  // 保険の精算：運搬中のものを到着させ、残った素材と完成品をすべて販売に数えてから終える
+  settle() {
+    for (let k = 0; k < 50 && this.flights.length; k++) { let all = this.flights; this.flights = []; for (let o of all) o.arrive(); }
+    this.stock += this.drops.length + this.cart.load + this.p.parts; this.drops = []; this.cart.load = this.p.parts = 0;
+    let made = Math.floor(this.stock / CFG.recipe), n = made + this.goods;
+    this.stock -= made * CFG.recipe; this.made += made; this.goods = 0;
+    this.sold += n; this.coins += n * this.coinPer; this.settled += n;
+    this.over = true; this.mark("end"); this.event("settle", { n });
   }
 }
 /*</MODEL>*/
