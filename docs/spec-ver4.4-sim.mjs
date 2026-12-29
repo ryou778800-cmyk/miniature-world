@@ -54,4 +54,6 @@ for (const [name, prices] of Object.entries(PRICES)) for (const [label, e] of [[
   console.log(`  一振りの伐採量（開始→1:00→2:30）：${r.swing.join(" → ")}（${r.swing[2] / r.swing[0]}倍）　売値の倍率：×${r.mult}`);
   console.log("  10秒ごとのG/秒：" + r.per10.join(" "));
   console.log(`  2:30までの売上：${r.earned}G　2:30時点の所持：${r.left}G`);
+  const last = r.buys.find(([id]) => id.startsWith("⑥"));
+  console.log(last ? `  ⑥のあと、2:30まで買う物のない時間：${Math.round(RUSH_AT - last[1])}秒　／　⑥を買った時点で破壊を始めた場合の破壊の長さ：${Math.round(RUSH_AT - last[1]) + 30}秒` : "  ⑥には届かない");
 }
