@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>MINIATURE WORLD 4.4　灰色の箱 G1</title>
+<style>
+*{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;width:100%;overflow:hidden;position:fixed;top:0;left:0;right:0;bottom:0;background:#d9d9d6;color:#222;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;overscroll-behavior:none;touch-action:none}
+#c{position:absolute;top:0;left:0;width:100%;height:100%;display:block;touch-action:none}
+#hud{position:absolute;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 6px) 10px 0;pointer-events:none}
+#bar{display:flex;justify-content:space-between;align-items:baseline;font-weight:700}
+#gold{font-size:26px}#gold small{font-size:14px;margin-left:2px}
+#clock{font-size:22px;font-variant-numeric:tabular-nums}
+#ver{font-size:11px;color:#777;font-weight:400}
+#goal{margin-top:4px;background:#f4f4f2;border:2px solid #8a8a86;border-radius:10px;padding:6px 10px}
+#goal.ready{border-color:#e07a1f;background:#fff3e4}
+#goalTop{display:flex;justify-content:space-between;font-size:15px;font-weight:700}
+#goalBar{position:relative;height:10px;margin:5px 0 3px;background:#cfcfcb;border-radius:5px;overflow:hidden}
+#goalBag,#goalHave{position:absolute;left:0;top:0;bottom:0;border-radius:5px}
+#goalBag{background:#f0c58f}#goalHave{background:#e07a1f}
+#goalHint{font-size:14px;color:#444;min-height:18px}
+#buy{position:absolute;left:8%;right:8%;bottom:calc(env(safe-area-inset-bottom) + 18px);height:68px;border:0;border-radius:16px;background:#e07a1f;color:#fff;font-size:21px;font-weight:800;box-shadow:0 5px 0 #9c5010;display:none;touch-action:manipulation;font-family:inherit}
+#buy.on{display:block;animation:pulse .5s ease-in-out infinite alternate}
+@keyframes pulse{from{transform:scale(1)}to{transform:scale(1.05)}}
+#banner{position:absolute;left:0;right:0;top:34%;text-align:center;font-size:34px;font-weight:900;color:#222;text-shadow:0 0 6px #fff,0 0 6px #fff,0 0 6px #fff;pointer-events:none;opacity:0;transition:opacity .15s}
+#banner small{display:block;font-size:18px}
+#banner.on{opacity:1}
+#over{position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(240,240,238,.97);overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 20px)}
+#over h1{font-size:20px;margin:0 0 6px}
+#over p{font-size:14px;line-height:1.6;margin:6px 0}
+#over table{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0}
+#over td,#over th{border:1px solid #aaa;padding:5px 6px;text-align:left;vertical-align:top}
+#over th{background:#e2e2df;width:42%}
+#over .ok{color:#17703a;font-weight:700}#over .ng{color:#b3261e;font-weight:700}#over .na{color:#666}
+#over button{height:52px;border:0;border-radius:12px;background:#333;color:#fff;font-size:17px;font-weight:700;padding:0 18px;margin:6px 6px 6px 0;font-family:inherit}
+#over button.sub{background:#777}
+#over textarea{width:100%;height:120px;font-size:11px;font-family:ui-monospace,monospace;user-select:text;-webkit-user-select:text}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div id="bar"><div id="gold">0<small>G</small></div><div id="ver"></div><div id="clock">1:00</div></div>
+  <div id="goal"><div id="goalTop"><span id="goalName"></span><span id="goalCost"></span></div><div id="goalBar"><div id="goalBag"></div><div id="goalHave"></div></div><div id="goalHint"></div></div>
+</div>
+<div id="banner"></div>
+<button id="buy"></button>
+<div id="over"></div>
+<script>
+/*<MODEL>*/
+// ===== MINIATURE WORLD 4.4 灰色の箱 G1：ゲームの進行（描画に依存しない。tools/g1-check.mjs からも同じものを動かす） =====
+// 数値は docs/spec-ver4.4.md の「G1 の数値」と同じ。変えるときは設計書も直す。
+const CFG = {
+  version: "4.4-G1-r1",
+  duration: 60,                               // G1 は最初の60秒だけ
+  world: { x0: -6, x1: 6, y0: 0, y1: 14.6 },
+  shop: { x: 0, y: 1.9, r: 1.6 },             // 工房。ここに入ると袋の中身が売れる
+  start: { x: 0, y: 4.3 },
+  speed: 5.5, body: 0.35,
+  sell: 0.1,                                  // 素材1個＝0.1G（10個で1G）
+  sellTime: 0.6,                              // 袋いっぱいを売り切るのにかかる秒数
+  trees: { cols: 9, rows: 7, dx: 1.3, dy: 1.25, x0: -5.2, y0: 6.0, regrow: 3.0, body: 0.42 },
+  // n＝一振りで倒れる本数の上限／r＝届く範囲／y＝1本の取れ高／iv＝振りの間隔
+  // hs＝ヒットストップ（秒）／chips＝1本あたりの破片／chipCap＝一振りの破片の上限／shake＝画面揺れ（幅390の画面でのpx）と長さ（秒）
+  axes: [
+    { name: "小さな斧", n: 1, r: 1.3, y: 10, iv: 0.60, hs: 0.030, chips: 6, chipCap: 6, shake: 1, shakeT: 0.06, size: 1.0 },
+    { name: "大型の斧", n: 1, r: 1.6, y: 30, iv: 0.55, hs: 0.050, chips: 14, chipCap: 14, shake: 3, shakeT: 0.10, size: 1.5 },
+    { name: "魔法の解体斧", n: 6, r: 2.8, y: 30, iv: 0.50, hs: 0.070, chips: 8, chipCap: 48, shake: 6, shakeT: 0.14, size: 2.0 },
+  ],
+  bags: [90, 360],                            // 背負い袋の容量：開始／②のあと
+  queue: [                                    // 購入列（固定順）。G1 は最初の3段階まで
+    { key: "axe", to: 1, no: "①", name: "大型の斧", cost: 8 },
+    { key: "bag", to: 1, no: "②", name: "大型の背負い袋", cost: 20 },
+    { key: "axe", to: 2, no: "③", name: "魔法の解体斧", cost: 50 },
+  ],
+  teaser: { no: "④", name: "自動回収・運搬設備", cost: 150 },   // G1 では買えない。次の目標として見せ、届いた時刻だけ記録する（G2 の値段決めの材料）
+  dropFly: 0.3,                               // 素材が職人まで飛ぶ秒数
+  groundKeep: 10, groundPick: 1.3,            // 袋に入りきらなかった素材が地面に残る秒数／拾える距離
+  fullAhead: 0.5, fullHold: 0.15,             // 満杯のあと「工房へ動き出した」とみなす向き（内積）と続いた秒数
+  minNoInput: 0.3, minNoResult: 1.0, minIdleWork: 0.1,   // ログに残す区間の最短（秒）
+};
+const DT = 1 / 60;
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+class Game {
+  constructor() {
+    const T = CFG.trees;
+    this.t = 0; this.over = false;
+    this.p = { x: CFG.start.x, y: CFG.start.y, fx: 0, fy: 1, cd: 0.2, freeze: 0, swingAt: -9 };
+    this.axeLv = 0; this.bagLv = 0; this.qi = 0;
+    this.load = 0; this.incoming = 0; this.soldMat = 0; this.spent = 0; this.sellAcc = 0; this.sellRate = 0; this.selling = false;
+    this.trees = [];
+    for (let j = 0; j < T.rows; j++) for (let i = 0; i < T.cols; i++) this.trees.push({ x: +(T.x0 + i * T.dx).toFixed(2), y: +(T.y0 + j * T.dy).toFixed(2), alive: true, at: -9, back: 0, fx: 0, fy: 1 });
+    this.drops = []; this.events = [];
+    this.lastResult = 0; this.open = {}; this.fullNow = null; this.aheadFor = 0;
+    this.log = {
+      version: CFG.version, duration: CFG.duration, who: "", startedAt: "", endedAt: "", endT: 0,
+      buys: [],                                              // 各購入の発生時刻
+      per10: Array.from({ length: Math.ceil(CFG.duration / 10) }, (_, k) => ({ from: k * 10, g: 0, felled: 0, swings: 0 })),   // 10秒ごと
+      swings: [],                                            // 一振りごとの伐採量
+      idleWork: [],                                          // 仕事がない区間
+      noInput: [],                                           // 入力のない区間（指が離れていた）
+      noResult: [],                                          // 手ごたえのない区間（切る・売る・買うが何も起きなかった）
+      full: [],                                              // 袋が満杯になった瞬間と、そのあとの動き
+      sold: 0, delivered: 0, felled: 0,
+      teaserAt: null,                                        // ④の額に届いた時刻（G1 では買えない）
+    };
+  }
+  get axe() { return CFG.axes[this.axeLv]; }
+  get cap() { return CFG.bags[this.bagLv]; }
+  get g() { return Math.floor(this.soldMat * CFG.sell + 1e-6) - this.spent; }
+  get next() { return CFG.queue[this.qi] || null; }
+  get canBuy() { const n = this.next; return !this.over && !!n && this.g >= n.cost; }
+  get perSwing() { return this.axe.n * this.axe.y; }
+  // いまやること（画面の行動表示もボットも、この1つだけに従う）： "buy"＝買う／"shop"＝工房へ／null＝切る
+  get todo() {
+    if (this.canBuy) return "buy";
+    if (this.load >= this.cap || (this.selling && this.load > 0)) return "shop";   // 売り始めたら、袋が空になるまでは工房
+    const n = this.next;
+    if (n && this.load > 0 && this.g + this.load * CFG.sell >= n.cost) return "shop";
+    return null;
+  }
+  // 「仕事がある」＝買える／売れる物を持っている／袋に空きがあって切れる木か拾える素材がある
+  get hasWork() {
+    if (this.canBuy || this.load > 0) return true;
+    return this.load < this.cap && (this.trees.some((c) => c.alive) || this.drops.some((d) => d.ground));
+  }
+  mark(name, on, extra) {
+    const o = this.open[name];
+    if (on && !o) this.open[name] = { from: +this.t.toFixed(2), ...extra };
+    if (!on && o) { delete this.open[name]; o.len = +(this.t - o.from).toFixed(2); if (o.len >= (CFG["min" + name[0].toUpperCase() + name.slice(1)] || 0)) this.log[name].push(o); }
+  }
+  result() {
+    const gap = this.t - this.lastResult;
+    if (gap >= CFG.minNoResult) this.log.noResult.push({ from: +this.lastResult.toFixed(2), len: +gap.toFixed(2) });
+    this.lastResult = this.t;
+  }
+  buy() {
+    if (!this.canBuy) return false;
+    const q = this.next, before = q.key === "axe" ? this.perSwing : this.cap;
+    this.spent += q.cost; this.qi++;
+    if (q.key === "axe") this.axeLv = q.to; else this.bagLv = q.to;
+    const after = q.key === "axe" ? this.perSwing : this.cap;
+    this.log.buys.push({ no: q.no, name: q.name, cost: q.cost, t: +this.t.toFixed(2), what: q.key === "axe" ? "一振り" : "袋", before, after, ratio: +(after / before).toFixed(2) });
+    this.events.push({ type: "buy", q, before, after });
+    this.result();
+    return true;
+  }
+  step(inp) {
+    if (this.over) return;
+    const p = this.p, A = this.axe, T = CFG.trees, k = Math.min(this.log.per10.length - 1, Math.floor(this.t / 10));
+    this.t += DT;
+    this.mark("noInput", !inp.down && !inp.tap);
+    if (inp.tap) this.buy();
+    // 歩く（ヒットストップ中は職人だけ止まる。時計と素材は止めない）
+    let mag = Math.hypot(inp.x, inp.y);
+    if (p.freeze > 0) p.freeze -= DT;
+    else if (mag > 0.05) {
+      const m = Math.min(1, mag);
+      p.x += (inp.x / mag) * m * CFG.speed * DT; p.y += (inp.y / mag) * m * CFG.speed * DT;
+      p.fx = inp.x / mag; p.fy = inp.y / mag;
+    }
+    for (const c of this.trees) {
+      if (!c.alive) { if (this.t >= c.back) { c.alive = true; c.at = this.t; } continue; }
+      const d = dist(p, c), min = CFG.body + T.body;
+      if (d < min && d > 1e-4) { p.x += ((p.x - c.x) / d) * (min - d); p.y += ((p.y - c.y) / d) * (min - d); }
+    }
+    p.x = Math.max(CFG.world.x0 + CFG.body, Math.min(CFG.world.x1 - CFG.body, p.x));
+    p.y = Math.max(CFG.world.y0 + CFG.body, Math.min(CFG.world.y1 - CFG.body, p.y));
+    // 振る（届く範囲に木があれば自動）
+    p.cd -= DT;
+    if (p.cd <= 0) {
+      const hit = this.trees.filter((c) => c.alive && dist(p, c) <= A.r).sort((a, b) => dist(p, a) - dist(p, b)).slice(0, A.n);
+      if (hit.length) {
+        p.cd = A.iv; p.freeze = A.hs; p.swingAt = this.t;
+        const d0 = dist(p, hit[0]) || 1; p.fx = (hit[0].x - p.x) / d0; p.fy = (hit[0].y - p.y) / d0;
+        let got = 0, spilt = 0;
+        for (const c of hit) {
+          c.alive = false; c.at = this.t; c.back = this.t + T.regrow; c.lv = this.axeLv;
+          const d = dist(p, c) || 1; c.fx = (c.x - p.x) / d; c.fy = (c.y - p.y) / d;       // 斧から外向きに倒れる
+          spilt += this.spill(c.x, c.y, A.y); got += A.y;
+        }
+        const full = spilt > 0;                                                             // 袋に入りきらず、地面にあふれた
+        this.log.swings.push({ t: +this.t.toFixed(2), n: hit.length, y: got, axe: this.axeLv });
+        this.log.per10[k].felled += got; this.log.per10[k].swings++; this.log.felled += got;
+        if (this.fullNow) this.fullNow.swingsWhileFull++;
+        this.events.push({ type: "hit", trees: hit, got, axe: this.axeLv, full });
+        this.result();
+      }
+    }
+    // 素材：袋に空きがあれば職人へ飛ぶ。入りきらないぶんは地面に残る（消えるまで10秒）
+    for (const d of this.drops) {
+      if (d.ground) {
+        const room = this.cap - this.load - this.incoming;
+        if (room > 0 && dist(p, d) < CFG.groundPick) {
+          const take = Math.min(d.n, room); d.n -= take; this.incoming += take;
+          this.drops.push({ x: d.x, y: d.y, n: take, born: this.t, ground: false });
+        }
+        if (this.t >= d.until) d.n = 0;
+      } else if (this.t >= d.born + CFG.dropFly) { this.load += d.n; this.incoming -= d.n; d.n = 0; this.events.push({ type: "pick" }); }
+    }
+    this.drops = this.drops.filter((d) => d.n > 0);
+    // 満杯：なった瞬間と、そこから工房へ動き出すまでの時間を記録する
+    if (!this.fullNow && this.load >= this.cap) {
+      this.fullNow = { t: +this.t.toFixed(2), moveAfter: null, sellAfter: null, swingsWhileFull: 0 }; this.aheadFor = 0;
+      this.events.push({ type: "full" });
+    }
+    if (this.fullNow && this.fullNow.moveAfter == null) {
+      const ds = dist(p, CFG.shop) || 1, dot = mag > 0.3 ? (inp.x / mag) * ((CFG.shop.x - p.x) / ds) + (inp.y / mag) * ((CFG.shop.y - p.y) / ds) : -1;
+      this.aheadFor = dot > CFG.fullAhead ? this.aheadFor + DT : 0;
+      if (this.aheadFor >= CFG.fullHold) this.fullNow.moveAfter = +(this.t - this.fullNow.t - CFG.fullHold).toFixed(2);
+    }
+    // 簡易販売：工房に入っているあいだ、袋の中身が10個ずつ売れてGになる
+    const inShop = dist(p, CFG.shop) < CFG.shop.r;
+    if (inShop && this.load > 0) {
+      if (!this.selling) { this.selling = true; this.sellRate = Math.max(150, this.load / CFG.sellTime); }
+      this.sellAcc += this.sellRate * DT;
+      while (this.sellAcc >= 10 && this.load > 0) {
+        const n = Math.min(10, this.load); this.sellAcc -= 10; this.load -= n; this.soldMat += n;
+        this.log.per10[k].g += n * CFG.sell; this.log.delivered += n;
+        this.events.push({ type: "sold", n }); this.result();
+      }
+      if (this.fullNow) {
+        const f = this.fullNow; f.sellAfter = +(this.t - f.t).toFixed(2); if (f.moveAfter == null) f.moveAfter = f.sellAfter;
+        this.log.full.push(f); this.fullNow = null;
+      }
+    } else { this.selling = false; this.sellAcc = 0; }
+    if (!this.next && this.log.teaserAt == null && this.g >= CFG.teaser.cost) this.log.teaserAt = +this.t.toFixed(2);
+    this.mark("idleWork", !this.hasWork, { why: this.load >= this.cap ? "袋が満杯で売れる物がない" : "切れる木も拾える素材もない" });
+    if (this.t >= CFG.duration - 1e-9) this.finish();
+  }
+  spill(x, y, n) {
+    const room = Math.max(0, this.cap - this.load - this.incoming), take = Math.min(n, room);
+    if (take > 0) { this.incoming += take; this.drops.push({ x, y, n: take, born: this.t, ground: false }); }
+    if (n > take) this.drops.push({ x: x + 0.15, y: y - 0.15, n: n - take, born: this.t, ground: true, until: this.t + CFG.groundKeep });
+    return n - take;
+  }
+  finish() {
+    this.over = true; this.t = CFG.duration;
+    this.mark("noInput", false); this.mark("idleWork", false);
+    if (this.fullNow) { this.log.full.push(this.fullNow); this.fullNow = null; }
+    const gap = this.t - this.lastResult; if (gap >= CFG.minNoResult) this.log.noResult.push({ from: +this.lastResult.toFixed(2), len: +gap.toFixed(2) });
+    this.log.endT = this.t; this.log.sold = Math.floor(this.soldMat * CFG.sell + 1e-6);
+    this.events.push({ type: "over" });
+  }
+}
+// ログから、合格ラインに対応する数字を取り出す（結果画面と tools/g1-check.mjs の両方で使う）
+function summarize(log) {
+  const max = (a, f) => a.reduce((m, o) => Math.max(m, f(o)), 0), sum = (a, f) => a.reduce((m, o) => m + f(o), 0);
+  const first = log.swings.slice(0, 5), last = log.swings.slice(-5), avg = (a) => (a.length ? sum(a, (o) => o.y) / a.length : 0);
+  const jumps = log.buys.filter((b) => b.t <= 60 && b.ratio >= 2);
+  const moves = log.full.filter((f) => f.moveAfter != null).map((f) => f.moveAfter);
+  return {
+    buyTimes: log.buys.map((b) => `${b.no} ${b.t.toFixed(1)}秒`),
+    jumps60: jumps.length,
+    swingFirst: +avg(first).toFixed(1), swingLast: +avg(last).toFixed(1), swingRatio: avg(first) ? +(avg(last) / avg(first)).toFixed(1) : 0,
+    noInputMax: +max(log.noInput, (o) => o.len).toFixed(2), noInputSum: +sum(log.noInput, (o) => o.len).toFixed(1),
+    idleWorkCount: log.idleWork.length, idleWorkMax: +max(log.idleWork, (o) => o.len).toFixed(2), idleWorkSum: +sum(log.idleWork, (o) => o.len).toFixed(1),
+    noResultMax: +max(log.noResult, (o) => o.len).toFixed(2),
+    fullCount: log.full.length, fullMoveMax: moves.length ? +Math.max(...moves).toFixed(2) : null, fullMoveAvg: moves.length ? +(sum(moves, (v) => v) / moves.length).toFixed(2) : null,
+    fullNoMove: log.full.filter((f) => f.moveAfter == null).length, swingsWhileFull: sum(log.full, (f) => f.swingsWhileFull),
+    gps: log.per10.map((o) => +(o.g / 10).toFixed(1)),
+    sold: log.sold, felled: log.felled, delivered: log.delivered, endT: log.endT, teaserAt: log.teaserAt,
+  };
+}
+/*</MODEL>*/
+
+// ===== ここから下は画面（描画・音・入力・結果表示・自動プレイ） =====
+const Q = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
+const cv = $("c"), cx = cv.getContext("2d");
+let W = 0, H = 0, S = 30, OX = 0, OY = 0, DPR = 1;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 3); W = window.innerWidth; H = window.innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  const top = 118, bottom = 96, ww = CFG.world.x1 - CFG.world.x0 + 0.6, wh = CFG.world.y1 - CFG.world.y0 + 0.4;
+  S = Math.min(W / ww, (H - top - bottom) / wh); OX = W / 2; OY = top + (H - top - bottom + wh * S) / 2;
+}
+addEventListener("resize", resize); resize();
+const sx = (x) => OX + x * S, sy = (y) => OY - y * S;
+
+// ---- 音（Web Audio。合成音だけ。最初のタップで有効になる） ----
+let AC = null, master = null, noiseBuf = null;
+function audioOn() {
+  try {
+    if (!AC) {
+      const K = window.AudioContext || window.webkitAudioContext; if (!K) return;
+      AC = new K(); master = AC.createGain(); master.gain.value = 0.5; master.connect(AC.destination);
+      noiseBuf = AC.createBuffer(1, AC.sampleRate * 0.4, AC.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (AC.state !== "running") AC.resume();
+  } catch (e) {}
+}
+const jit = () => 1 + (Math.random() * 2 - 1) * 0.06;   // 同じ音が続くとき高さを±6%ずらす
+function tone(f, dur, vol, type = "sine", to = 0, when = 0) {
+  if (!AC) return; const t = AC.currentTime + when, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol, freq, q = 1, type = "bandpass") {
+  if (!AC) return; const t = AC.currentTime, s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  s.buffer = noiseBuf; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + dur + 0.02);
+}
+const SND = {
+  hit(lv, n) {
+    const j = jit();
+    noise(0.06, 0.5, 2400 * j, 0.8, "highpass"); tone(190 * j, 0.09, 0.5, "triangle", 90);                         // 小さな斧：乾いた打撃1層
+    if (lv >= 1) { noise(0.12, 0.45, 1100 * j, 1.5); tone(120 * j, 0.16, 0.6, "sine", 55); }                         // 大型の斧：＋木の割れる音と低音
+    if (lv >= 2) { tone(70 * j, 0.28, 0.7, "sine", 38); tone(660 * j, 0.25, 0.16, "sine"); tone(990 * j, 0.2, 0.1, "sine"); noise(0.22, 0.3, 500, 0.7); }   // 魔法の解体斧：＋重低音と響き
+  },
+  sold(k) { tone(700 * Math.pow(1.04, Math.min(k, 24)), 0.07, 0.16, "square"); },
+  buy() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, 0.28, "triangle", 0, i * 0.07)); tone(131, 0.5, 0.4, "sine", 0, 0); },
+  full() { tone(220, 0.12, 0.3, "square"); tone(165, 0.18, 0.3, "square", 0, 0.13); },
+  over() { [784, 659, 523].forEach((f, i) => tone(f, 0.3, 0.25, "triangle", 0, i * 0.12)); },
+};
+
+// ---- 入力：画面のどこでもドラッグで歩く。買うのは下のボタン1回 ----
+const stick = { id: null, x0: 0, y0: 0, x: 0, y: 0, vx: 0, vy: 0 };
+let tapBuy = false, started = false, running = false, game = null, bot = null;
+cv.addEventListener("pointerdown", (e) => { e.preventDefault(); audioOn(); if (stick.id != null) return; stick.id = e.pointerId; stick.x0 = stick.x = e.clientX; stick.y0 = stick.y = e.clientY; stick.vx = stick.vy = 0; if (running && !started) begin(); });
+cv.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== stick.id) return; e.preventDefault(); stick.x = e.clientX; stick.y = e.clientY;
+  let dx = stick.x - stick.x0, dy = stick.y - stick.y0, m = Math.hypot(dx, dy), R = 44;
+  if (m > R) { stick.x0 += (dx / m) * (m - R); stick.y0 += (dy / m) * (m - R); dx = stick.x - stick.x0; dy = stick.y - stick.y0; m = R; }   // 指を大きく動かしたら、スティックの中心がついてくる
+  stick.vx = m < 8 ? 0 : dx / R; stick.vy = m < 8 ? 0 : -dy / R;
+});
+const up = (e) => { if (e.pointerId === stick.id) { stick.id = null; stick.vx = stick.vy = 0; } };
+cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+$("buy").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); audioOn(); tapBuy = true; });
+document.addEventListener("touchmove", (e) => { if (!$("over").contains(e.target)) e.preventDefault(); }, { passive: false });
+document.addEventListener("gesturestart", (e) => e.preventDefault());
+addEventListener("keydown", (e) => { if (e.code === "Space" || e.code === "Enter") tapBuy = true; keys[e.code] = 1; if (running && !started) begin(); });
+addEventListener("keyup", (e) => { keys[e.code] = 0; });
+const keys = {};
+
+// ---- 演出の状態 ----
+let parts = [], pops = [], rings = [], flies = [], shake = { a: 0, t: 0, d: 1 }, bagPulse = 0, pilePulse = 0, soldRun = 0, soldAt = -9, bannerUntil = 0, axePulse = 0, clockReal = 0;
+function fx(e) {
+  const A = CFG.axes[e.axe ?? game.axeLv], p = game.p;
+  if (e.type === "hit") {
+    SND.hit(e.axe, e.trees.length);
+    const per = Math.min(A.chips, Math.floor(A.chipCap / e.trees.length));
+    for (const c of e.trees) for (let i = 0; i < per; i++) {
+      const a = Math.atan2(c.fy, c.fx) + (Math.random() - 0.5) * 2.2, v = 3 + Math.random() * 5 * A.size;
+      parts.push({ x: c.x, y: c.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0, life: 0.3 + Math.random() * 0.25, s: 0.08 + Math.random() * 0.1 * A.size });
+    }
+    if (parts.length > 300) parts.splice(0, parts.length - 300);                                   // 破片は同時300個まで
+    shake.a = Math.min(8, shake.a * Math.max(0, 1 - shake.t / shake.d) + A.shake); shake.t = 0; shake.d = A.shakeT;   // 画面揺れは重ねても8pxまで
+    pops.push({ x: p.x, y: p.y + 1.0, text: "+" + e.got, t: 0, life: 0.7, size: 15 + Math.min(22, e.got / 7), color: e.full ? "#b3261e" : "#222" });
+    if (e.axe >= 2) rings.push({ x: p.x, y: p.y, r: A.r, t: 0, life: 0.3 });
+  }
+  if (e.type === "pick") bagPulse = 1;
+  if (e.type === "sold") {
+    soldRun = clockReal - soldAt < 0.25 ? soldRun + 1 : 0; soldAt = clockReal; SND.sold(soldRun); pilePulse = 1;
+    flies.push({ x0: p.x, y0: p.y, x1: PILE.x + 0.4 + Math.random() * 2.4, y1: PILE.y + Math.random() * 1.2, t: 0, life: 0.28 });
+    if (soldRun % 3 === 0) pops.push({ x: CFG.shop.x + (Math.random() - 0.5), y: CFG.shop.y + 0.9, text: "+" + Math.max(1, Math.round(e.n * CFG.sell * 3)) + "G", t: 0, life: 0.6, size: 16, color: "#9c5010" });
+  }
+  if (e.type === "buy") {
+    SND.buy(); axePulse = 1;
+    $("banner").innerHTML = `${e.q.no} ${e.q.name}<small>${e.q.key === "axe" ? "一振り" : "袋"}　${e.before} → ${e.after}</small>`;
+    $("banner").classList.add("on"); bannerUntil = clockReal + 1.1;
+    for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28, v = 4 + Math.random() * 6; parts.push({ x: p.x, y: p.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0, life: 0.5, s: 0.12, c: "#e07a1f" }); }
+    shake.a = 5; shake.t = 0; shake.d = 0.2;
+  }
+  if (e.type === "full") SND.full();
+  if (e.type === "over") SND.over();
+}
+
+// ---- 描画（灰色の箱だけ） ----
+const PILE = { x: -5.7, y: 0.75 };
+function box(x, y, w, h, top, side, lift = 0.25) {            // 上から見た箱：上面と手前の面
+  const X = sx(x - w / 2), Y = sy(y + h / 2) - lift * S, ww = w * S, hh = h * S;
+  cx.fillStyle = "rgba(0,0,0,.13)"; cx.fillRect(X + 3, sy(y + h / 2) + 3, ww, hh);
+  cx.fillStyle = side; cx.fillRect(X, Y + hh, ww, lift * S);
+  cx.fillStyle = top; cx.fillRect(X, Y, ww, hh);
+}
+function draw(dtv) {
+  cx.setTransform(DPR, 0, 0, DPR, 0, 0); cx.clearRect(0, 0, W, H);
+  cx.save();
+  if (shake.t < shake.d) { const k = shake.a * (1 - shake.t / shake.d) * (W / 390); cx.translate((Math.random() * 2 - 1) * k, (Math.random() * 2 - 1) * k); }
+  const g = game, p = g.p, A = g.axe, wo = CFG.world;
+  cx.fillStyle = "#ecece9"; cx.fillRect(sx(wo.x0), sy(wo.y1), (wo.x1 - wo.x0) * S, (wo.y1 - wo.y0) * S);
+  // 工房（売る場所）
+  const todo = g.todo;
+  cx.fillStyle = todo === "shop" ? "#f6d7b3" : "#d2d2ce"; cx.beginPath(); cx.arc(sx(CFG.shop.x), sy(CFG.shop.y), CFG.shop.r * S, 0, 6.3); cx.fill();
+  cx.strokeStyle = todo === "shop" ? "#e07a1f" : "#9a9a95"; cx.lineWidth = 2; cx.setLineDash([6, 5]); cx.stroke(); cx.setLineDash([]);
+  box(CFG.shop.x, CFG.shop.y - 0.2, 1.5, 0.7, "#8f8f8a", "#6f6f6a", 0.35);
+  cx.fillStyle = "#444"; cx.font = "700 13px sans-serif"; cx.textAlign = "center"; cx.fillText("工房（ここで売る）", sx(CFG.shop.x), sy(CFG.shop.y - 1.15));
+  // 素材の山：これまでに納めた量。束の単位が繰り上がる（小＝10、中＝100、大＝1,000）
+  const tot = g.log.delivered, big = Math.floor(tot / 1000), mid = Math.floor((tot % 1000) / 100), small = Math.floor((tot % 100) / 10), ps = 1 + 0.15 * pilePulse;
+  let px = PILE.x;
+  const stack = (n, w, top, side) => { for (let i = 0; i < n; i += 5) { for (let r = Math.min(5, n - i) - 1; r >= 0; r--) box(px + w / 2, PILE.y + r * w * 0.5, w * ps, w * 0.46 * ps, top, side, w * 0.35); px += w + 0.1; } };
+  stack(big, 1.0, "#6b6b66", "#4f4f4b"); stack(mid, 0.62, "#8d8d88", "#6c6c67"); stack(small, 0.34, "#b0b0ab", "#8b8b86");
+  cx.fillStyle = "#444"; cx.font = "700 12px sans-serif"; cx.textAlign = "left"; cx.fillText("納めた素材 " + tot, sx(wo.x0 + 0.15), sy(wo.y0 + 0.12));
+  // 地面に残った素材
+  for (const d of g.drops) if (d.ground) { const a = Math.min(1, (d.until - g.t) / 2); cx.globalAlpha = a; box(d.x, d.y, 0.3, 0.3, "#c9a36c", "#9b7a4b", 0.08); cx.globalAlpha = 1; }
+  // 木（箱）。倒れるときは斧から外向きに0.25秒
+  const held = p.freeze > 0;
+  for (const c of g.trees) {
+    if (c.alive) { const k = Math.min(1, (g.t - c.at) / 0.25), s = 0.62 * (0.3 + 0.7 * k) * (k < 1 ? 1 + 0.25 * Math.sin(k * 3.14) : 1); box(c.x, c.y, s, s, "#9c9c97", "#73736f", 0.5 * k + 0.05); }
+    else {
+      const k = Math.min(1, Math.max(0, (g.t - c.at - CFG.axes[c.lv || 0].hs) / 0.25));   // ヒットストップのあいだは倒れ始めない if (k >= 1) { cx.fillStyle = "#dcdcd8"; cx.fillRect(sx(c.x) - 3, sy(c.y) - 3, 6, 6); continue; }
+      cx.globalAlpha = 1 - k * 0.8; const L = 0.62 + k * 1.1; cx.save(); cx.translate(sx(c.x), sy(c.y)); cx.rotate(Math.atan2(-c.fy, c.fx)); cx.fillStyle = "#8a8a85"; cx.fillRect(0, -0.26 * S, L * S, 0.52 * S); cx.restore(); cx.globalAlpha = 1;
+    }
+  }
+  // 飛んでくる素材
+  for (const d of g.drops) if (!d.ground) { const k = Math.min(1, (g.t - d.born) / CFG.dropFly), x = d.x + (p.x - d.x) * k, y = d.y + (p.y - d.y) * k + Math.sin(k * 3.14) * 0.8, s = 0.2 + Math.min(0.25, d.n / 200); cx.fillStyle = "#c9a36c"; cx.fillRect(sx(x) - s * S / 2, sy(y) - s * S / 2, s * S, s * S); }
+  for (const f of flies) { const k = f.t / f.life, x = f.x0 + (f.x1 - f.x0) * k, y = f.y0 + (f.y1 - f.y0) * k + Math.sin(k * 3.14) * 0.9; cx.fillStyle = "#c9a36c"; cx.fillRect(sx(x) - 4, sy(y) - 4, 8, 8); }
+  // 魔法の解体斧の衝撃波
+  for (const r of rings) { const k = r.t / r.life; cx.strokeStyle = `rgba(60,60,60,${0.6 * (1 - k)})`; cx.lineWidth = 4 * (1 - k) + 1; cx.beginPath(); cx.arc(sx(r.x), sy(r.y), r.r * S * (0.3 + 0.7 * k), 0, 6.3); cx.stroke(); }
+  // 職人：背負い袋（満ち具合で大きさと色が変わる。8割で黄色〜だいだい、満杯で赤くあふれる）
+  const fill = Math.min(1, (g.load + g.incoming) / g.cap), bagBase = g.bagLv ? 0.62 : 0.4, bs = (bagBase + 0.5 * fill * (g.bagLv ? 1.25 : 1)) * (1 + 0.18 * bagPulse);
+  const bagCol = fill >= 1 ? ["#d23a2e", "#9c261d"] : fill >= 0.8 ? ["#eda23a", "#b97716"] : ["#b9b9b4", "#8e8e89"];
+  box(p.x - p.fx * 0.42, p.y - p.fy * 0.42, bs, bs, bagCol[0], bagCol[1], 0.3 + 0.5 * fill);
+  if (fill >= 1) for (let i = 0; i < 4; i++) { const a = g.t * 3 + i * 1.6; box(p.x - p.fx * 0.42 + Math.cos(a) * bs * 0.55, p.y - p.fy * 0.42 + Math.sin(a) * bs * 0.4, 0.2, 0.2, "#c9a36c", "#9b7a4b", 0.75); }
+  box(p.x, p.y, 0.6, 0.6, "#3f6fb5", "#2b4f85", 0.55);
+  // 斧（段階で大きさが変わる）。振った直後は当たった向きで止まる＝ヒットストップ
+  const since = g.t - p.swingAt, sw = since < 0.18 ? (held ? 0.55 : Math.min(1, since / 0.18)) : 1, base = Math.atan2(-p.fy, p.fx), ang = base + (since < 0.18 ? (sw - 0.55) * 2.6 : 0.5), al = (0.55 + 0.45 * A.size) * (1 + 0.5 * axePulse);
+  cx.save(); cx.translate(sx(p.x), sy(p.y) - 0.5 * S); cx.rotate(ang);
+  cx.fillStyle = "#555"; cx.fillRect(0, -0.05 * S, al * S, 0.1 * S);
+  cx.fillStyle = g.axeLv === 2 ? "#222" : g.axeLv === 1 ? "#444" : "#666"; cx.fillRect(al * S * 0.62, -0.26 * A.size * S, al * S * 0.38, 0.4 * A.size * S);
+  if (since < 0.18 && g.axeLv >= 1) { cx.strokeStyle = "rgba(40,40,40,.35)"; cx.lineWidth = 3 * A.size; cx.beginPath(); cx.arc(0, 0, al * S, -1.2, 0.3); cx.stroke(); }
+  cx.restore();
+  // 袋のゲージ（上限の表示はこの1種だけ。数字は出さない）
+  const gw = 46, gx = sx(p.x) - gw / 2, gy = sy(p.y) - 1.25 * S;
+  cx.fillStyle = "#fff"; cx.fillRect(gx - 1, gy - 1, gw + 2, 8); cx.fillStyle = "#c2c2bd"; cx.fillRect(gx, gy, gw, 6); cx.fillStyle = bagCol[0]; cx.fillRect(gx, gy, gw * fill, 6);
+  if (fill >= 1) { cx.fillStyle = "#b3261e"; cx.font = "800 13px sans-serif"; cx.textAlign = "center"; cx.lineWidth = 3; cx.strokeStyle = "#fff"; cx.strokeText("いっぱい！", sx(p.x), gy + 22); cx.fillText("いっぱい！", sx(p.x), gy + 22); }
+  // 破片
+  for (const q of parts) { const k = q.t / q.life; cx.globalAlpha = 1 - k; cx.fillStyle = q.c || "#77776f"; cx.fillRect(sx(q.x) - q.s * S / 2, sy(q.y) - q.s * S / 2, q.s * S, q.s * S); } cx.globalAlpha = 1;
+  // 行動の表示は1つだけ：工房への矢印（買えるときは下のボタンだけを出す）
+  if (todo === "shop" && !g.over) {
+    const d = dist(p, CFG.shop) || 1, ux = (CFG.shop.x - p.x) / d, uy = (CFG.shop.y - p.y) / d, ph = (clockReal * 2) % 1;
+    if (d > CFG.shop.r) for (let i = 0; i < 3; i++) {
+      const o = 1.0 + (i + ph) * 0.55, X = sx(p.x + ux * o), Y = sy(p.y + uy * o), a = Math.atan2(-uy, ux);
+      cx.save(); cx.translate(X, Y); cx.rotate(a); cx.globalAlpha = 1 - (i + ph) / 3.2; cx.fillStyle = "#e07a1f"; cx.beginPath(); cx.moveTo(13, 0); cx.lineTo(-7, -11); cx.lineTo(-2, 0); cx.lineTo(-7, 11); cx.closePath(); cx.fill(); cx.restore();
+    }
+    cx.globalAlpha = 1;
+  }
+  // 数字
+  for (const q of pops) { const k = q.t / q.life; cx.globalAlpha = 1 - k * k; cx.font = `800 ${q.size}px sans-serif`; cx.textAlign = "center"; cx.lineWidth = 3; cx.strokeStyle = "#fff"; cx.strokeText(q.text, sx(q.x), sy(q.y + k * 0.9)); cx.fillStyle = q.color; cx.fillText(q.text, sx(q.x), sy(q.y + k * 0.9)); } cx.globalAlpha = 1;
+  cx.restore();
+  // スティック
+  if (stick.id != null) { cx.strokeStyle = "rgba(0,0,0,.25)"; cx.lineWidth = 2; cx.beginPath(); cx.arc(stick.x0, stick.y0, 44, 0, 6.3); cx.stroke(); cx.fillStyle = "rgba(0,0,0,.25)"; cx.beginPath(); cx.arc(stick.x, stick.y, 18, 0, 6.3); cx.fill(); }
+  if (!started && running) { cx.fillStyle = "rgba(0,0,0,.6)"; cx.font = "800 20px sans-serif"; cx.textAlign = "center"; cx.fillText("画面をドラッグすると始まります", W / 2, H * 0.62); }
+  // 演出の時間を進める
+  for (const a of [parts, pops, rings, flies]) for (const q of a) { q.t += dtv; if (q.vx != null) { q.x += q.vx * dtv; q.y += q.vy * dtv; q.vx *= 0.9; q.vy *= 0.9; } }
+  parts = parts.filter((q) => q.t < q.life); pops = pops.filter((q) => q.t < q.life); rings = rings.filter((q) => q.t < q.life); flies = flies.filter((q) => q.t < q.life);
+  shake.t += dtv; bagPulse = Math.max(0, bagPulse - dtv / 0.12); pilePulse = Math.max(0, pilePulse - dtv / 0.12); axePulse = Math.max(0, axePulse - dtv / 0.5);
+}
+function hud() {
+  const g = game, n = g.next, left = Math.max(0, CFG.duration - g.t);
+  const secs = Math.ceil(left - 1e-6);
+  $("gold").firstChild.nodeValue = g.g; $("clock").textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  if (n) {
+    const bagG = g.load * CFG.sell, need = n.cost - g.g - bagG, recent = g.log.swings.slice(-5), per = recent.length ? recent.reduce((s, o) => s + o.y, 0) / recent.length : g.perSwing;
+    $("goalName").textContent = `つぎ：${n.no} ${n.name}`; $("goalCost").textContent = `${Math.min(g.g, n.cost)} / ${n.cost}G`;
+    $("goalHave").style.width = Math.min(100, (g.g / n.cost) * 100) + "%"; $("goalBag").style.width = Math.min(100, ((g.g + bagG) / n.cost) * 100) + "%";
+    $("goalHint").textContent = g.canBuy ? "買える！ 下のボタンを押す" : need <= 0 ? "工房で売れば買える" : g.load >= g.cap ? "袋がいっぱい。工房で売ろう" : `あと ${Math.ceil(need / (per * CFG.sell))} 振り`;
+    $("goal").classList.toggle("ready", g.canBuy || need <= 0);
+    $("buy").textContent = `${n.no} ${n.name}を買う（${n.cost}G）`;
+  } else {
+    const z = CFG.teaser, bagG = g.load * CFG.sell;
+    $("goalName").textContent = `つぎ：${z.no} ${z.name}`; $("goalCost").textContent = `${Math.min(g.g, z.cost)} / ${z.cost}G`;
+    $("goalHave").style.width = Math.min(100, (g.g / z.cost) * 100) + "%"; $("goalBag").style.width = Math.min(100, ((g.g + bagG) / z.cost) * 100) + "%";
+    $("goalHint").textContent = g.load >= g.cap ? "袋がいっぱい。工房で売ろう" : g.g >= z.cost ? "額に届いた（④は次の試作 G2 で作ります）" : "④は次の試作 G2 で作ります。時間まで切って売る";
+    $("goal").classList.remove("ready");
+  }
+  $("buy").classList.toggle("on", g.canBuy);
+  if (clockReal > bannerUntil) $("banner").classList.remove("on");
+}
+
+// ---- 自動プレイ（自己確認用。?bot=fast|normal|slow|veryslow） ----
+function makeBot(kind, seed) {
+  const P = { fast: { react: 0.2, pause: 0, wob: 0.05 }, normal: { react: 0.5, pause: 0.12, wob: 0.2 }, slow: { react: 0.8, pause: 0.25, wob: 0.3 }, veryslow: { react: 1.2, pause: 0.4, wob: 0.4 } }[kind] || { react: 0.5, pause: 0.12, wob: 0.2 };
+  let s = seed || 1; const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  let tgt = null, tgtAt = -9, pauseUntil = 0, think = 0, buyAt = null, shopAt = null, lift = 0, wob = 0;
+  return (g) => {
+    const p = g.p, t = g.t, A = g.axe; let tap = false;
+    if (g.canBuy) { if (buyAt == null) buyAt = t + P.react * (0.7 + rnd() * 0.8); if (t >= buyAt) { tap = true; buyAt = null; lift = t + 0.25; } } else buyAt = null;   // 気づいて、指を離して、ボタンを押す
+    if (t >= think) { think = t + 0.5; wob = (rnd() - 0.5) * 2 * P.wob; if (rnd() < P.pause) pauseUntil = t + 0.4 + rnd() * 0.8; }                               // ときどき迷って手が止まる
+    if (t < lift || t < pauseUntil) return { x: 0, y: 0, down: false, tap };
+    const want = g.todo === "shop" || (g.todo === "buy" && g.load >= g.cap);
+    if (want) { if (shopAt == null) shopAt = t + P.react * (0.6 + rnd() * 0.8); } else shopAt = null;                                                           // 満杯や「売れば買える」に気づくまでの遅れ
+    let dx, dy;
+    if (want && t >= shopAt) { dx = CFG.shop.x - p.x; dy = CFG.shop.y - 0.3 - p.y; }
+    else {
+      if (!tgt || !tgt.alive || t - tgtAt > 0.4) {
+        let best = null, bs = 1e9;
+        for (const c of g.trees) if (c.alive) { const near = A.n > 1 ? g.trees.filter((o) => o.alive && dist(o, c) <= A.r * 0.75).length : 1, sc = dist(p, c) + (c.y - CFG.trees.y0) * 0.25 - near * 0.5; if (sc < bs) { bs = sc; best = c; } }
+        tgt = best; tgtAt = t;
+      }
+      if (!tgt) return { x: 0, y: 0, down: true, tap };
+      dx = tgt.x - p.x; dy = tgt.y - p.y;
+    }
+    const m = Math.hypot(dx, dy) || 1, c = Math.cos(wob), sn = Math.sin(wob);
+    return { x: (dx / m) * c - (dy / m) * sn, y: (dx / m) * sn + (dy / m) * c, down: true, tap };
+  };
+}
+
+// ---- 進行 ----
+let acc = 0, last = 0;
+const SPEED = Math.max(1, +Q.get("speed") || 1);
+function newGame() {
+  game = new Game(); game.log.who = Q.get("bot") ? "bot:" + Q.get("bot") : "人"; parts = []; pops = []; rings = []; flies = []; started = false; running = true; acc = 0; tapBuy = false;
+  bot = Q.get("bot") ? makeBot(Q.get("bot"), +Q.get("seed") || 1) : null;
+  $("over").hidden = true; $("ver").textContent = "灰色の箱 " + CFG.version; hud();
+  if (bot) begin();
+}
+function begin() { started = true; game.log.startedAt = new Date().toISOString(); }
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dtv = Math.min(0.05, (now - last) / 1000 || 0); last = now; clockReal += dtv;
+  if (!game) return;
+  if (running && started) {
+    acc += dtv * SPEED; let n = 0;
+    while (acc >= DT && n++ < 600 && !game.over) {
+      acc -= DT;
+      let inp;
+      if (bot) inp = bot(game);
+      else {
+        const kx = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0), ky = (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0);
+        inp = { x: stick.vx + kx, y: stick.vy + ky, down: stick.id != null || !!kx || !!ky, tap: tapBuy };
+      }
+      tapBuy = false; game.step(inp);
+      for (const e of game.events) fx(e); game.events.length = 0;
+    }
+    if (game.over) { running = false; game.log.endedAt = new Date().toISOString(); setTimeout(showResult, SPEED > 1 ? 0 : 900); }
+  }
+  draw(dtv); hud();
+}
+
+// ---- 結果とログ ----
+const KEY = "mw44-g1-logs";
+function showResult() {
+  const log = game.log, s = summarize(log);
+  try { const all = JSON.parse(localStorage.getItem(KEY) || "[]"); all.push(log); localStorage.setItem(KEY, JSON.stringify(all.slice(-20))); } catch (e) {}
+  window.__g1 = { log, summary: s, done: true };
+  const mark = (ok) => (ok == null ? '<span class="na">測れず</span>' : ok ? '<span class="ok">届いた</span>' : '<span class="ng">届かず</span>');
+  const rows = [
+    ["各購入の時刻", s.buyTimes.join("<br>") || "購入なし"],
+    ["60秒の跳ね上がり<br>（めやす：3回）", `${s.jumps60} 回　${mark(s.jumps60 >= 3)}`],
+    ["一振りの伐採量<br>（最初の5振り → 最後の5振り）", `${s.swingFirst} → ${s.swingLast}（${s.swingRatio}倍）<br><span class="na">合格ラインは開始と2:30の比で10倍。G1 は60秒までなので参考</span>`],
+    ["入力のない時間<br>（めやす：最長5秒以内）", `最長 ${s.noInputMax}秒・合計 ${s.noInputSum}秒　${mark(s.noInputMax <= 5)}`],
+    ["仕事がない区間", `${s.idleWorkCount} 回・最長 ${s.idleWorkMax}秒・合計 ${s.idleWorkSum}秒`],
+    ["手ごたえのない時間", `最長 ${s.noResultMax}秒`],
+    ["満杯のあと工房へ動き出すまで<br>（めやす：2秒以内）", s.fullCount ? `満杯 ${s.fullCount} 回・最長 ${s.fullMoveMax ?? "—"}秒・平均 ${s.fullMoveAvg ?? "—"}秒　${mark(s.fullNoMove ? false : s.fullMoveMax <= 2)}<br>満杯のまま振った回数 ${s.swingsWhileFull}` : `満杯にならなかった　${mark(null)}`],
+    ["10秒ごとの G/秒", s.gps.join(" ／ ")],
+    ["④の額（" + CFG.teaser.cost + "G）に届いた時刻", s.teaserAt == null ? "届かず" : s.teaserAt.toFixed(1) + "秒（G1 では買えません）"],
+    ["売上・切った量・納めた量", `${s.sold}G・${s.felled}・${s.delivered}`],
+    ["終了時刻", `${s.endT.toFixed(1)}秒（${log.endedAt.slice(11, 19)} UTC）`],
+  ];
+  const o = $("over"); o.hidden = false; o.scrollTop = 0;
+  o.innerHTML = `<h1>G1 の結果（${CFG.version}）</h1><p>「届いた／届かず」は記録からの機械的な目安です。合否は監査とオーナーが決めます。</p>
+  <table>${rows.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join("")}</table>
+  <button id="again">もう一度</button><button id="copy" class="sub">ログをコピー</button><button id="clear" class="sub">保存したログを消す</button>
+  <p id="copied"></p><p>下の文字が今回のログです。コピーできないときは、ここを長押しして全選択してください。この端末には直近20回ぶんを保存しています。</p>
+  <textarea id="logtext" readonly></textarea>`;
+  $("logtext").value = JSON.stringify(log);
+  $("again").onclick = () => { audioOn(); newGame(); };
+  $("copy").onclick = async () => { const ta = $("logtext"); let ok = false; try { await navigator.clipboard.writeText(ta.value); ok = true; } catch (e) { try { ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); ok = document.execCommand("copy"); } catch (e2) {} } $("copied").textContent = ok ? "コピーしました。" : "コピーできませんでした。下の文字を長押しして選んでください。"; };
+  $("clear").onclick = () => { try { localStorage.removeItem(KEY); } catch (e) {} $("copied").textContent = "保存したログを消しました。"; };
+}
+function showStart() {
+  const o = $("over"); o.hidden = false;
+  o.innerHTML = `<h1>MINIATURE WORLD 4.4　灰色の箱 G1</h1>
+  <p>最初の60秒だけを確かめる試作です。絵は箱だけで、音は仮のものです。</p>
+  <table>
+  <tr><th>歩く</th><td>画面のどこでもドラッグ。木に近づくと自動で切ります</td></tr>
+  <tr><th>売る</th><td>下の「工房」の輪に入ると、袋の中身がGになります</td></tr>
+  <tr><th>買う</th><td>買える額になると下にボタンが出ます。どこにいても1回押せば買えます</td></tr>
+  <tr><th>袋</th><td>職人の頭上の棒が袋の満ち具合です。上限はこれだけです</td></tr>
+  </table>
+  <p>60秒たつと結果とログが出ます。音が出ます。</p>
+  <button id="go">はじめる</button>`;
+  $("go").onclick = () => { audioOn(); newGame(); };
+}
+if (Q.get("bot")) newGame(); else { game = new Game(); showStart(); }
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
