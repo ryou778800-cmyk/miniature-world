@@ -1,0 +1,809 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>MINIATURE WORLD 4.4　灰色の箱 G2</title>
+<style>
+*{box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;width:100%;overflow:hidden;position:fixed;top:0;left:0;right:0;bottom:0;background:#d9d9d6;color:#222;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;overscroll-behavior:none;touch-action:none}
+#c{position:absolute;top:0;left:0;width:100%;height:100%;display:block;touch-action:none}
+#hud{position:absolute;left:0;right:0;top:0;padding:calc(env(safe-area-inset-top) + 6px) 10px 0;pointer-events:none}
+#bar{display:flex;justify-content:space-between;align-items:center;font-weight:700}
+#gold{font-size:26px;min-width:86px}#gold small{font-size:14px;margin-left:2px}
+#clock{font-size:22px;font-variant-numeric:tabular-nums;min-width:56px;text-align:right}
+#slots{display:flex;gap:3px}
+#slots span{width:24px;height:24px;border-radius:12px;border:2px solid #b4b4af;color:#b4b4af;font-size:13px;line-height:20px;text-align:center;font-weight:800;background:#e6e6e3}
+#slots span.on{border-color:#333;background:#333;color:#fff}
+#goal{margin-top:4px;background:#f4f4f2;border:2px solid #8a8a86;border-radius:10px;padding:6px 10px}
+#goal.ready{border-color:#e07a1f;background:#fff3e4}
+#goalTop{display:flex;justify-content:space-between;font-size:15px;font-weight:700}
+#goalBar{position:relative;height:10px;margin:5px 0 3px;background:#cfcfcb;border-radius:5px;overflow:hidden}
+#goalBag,#goalHave{position:absolute;left:0;top:0;bottom:0;border-radius:5px}
+#goalBag{background:#f0c58f}#goalHave{background:#e07a1f}
+#goalHint{font-size:13px;color:#444;height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#buy{position:absolute;left:8%;right:8%;bottom:calc(env(safe-area-inset-bottom) + 14px);height:64px;border:0;border-radius:16px;background:#e07a1f;color:#fff;font-size:20px;font-weight:800;box-shadow:0 5px 0 #9c5010;display:none;touch-action:manipulation;font-family:inherit}
+#buy.on{display:block;animation:pulse .5s ease-in-out infinite alternate}
+@keyframes pulse{from{transform:scale(1)}to{transform:scale(1.05)}}
+#banner{position:absolute;left:0;right:0;top:36%;text-align:center;font-size:32px;font-weight:900;color:#222;text-shadow:0 0 6px #fff,0 0 6px #fff,0 0 6px #fff;pointer-events:none;opacity:0;transition:opacity .15s}
+#banner small{display:block;font-size:17px}
+#banner.on{opacity:1}
+#over{position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(240,240,238,.97);overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 20px)}
+#over h1{font-size:20px;margin:0 0 6px}
+#over p{font-size:14px;line-height:1.6;margin:6px 0}
+#over table{width:100%;border-collapse:collapse;font-size:13px;margin:8px 0}
+#over td,#over th{border:1px solid #aaa;padding:5px 6px;text-align:left;vertical-align:top}
+#over th{background:#e2e2df;width:40%}
+#over table.m th{width:auto}
+#over .ok{color:#17703a;font-weight:700}#over .ng{color:#b3261e;font-weight:700}#over .na{color:#666}
+#over button{height:52px;border:0;border-radius:12px;background:#333;color:#fff;font-size:17px;font-weight:700;padding:0 18px;margin:6px 6px 6px 0;font-family:inherit}
+#over button.sub{background:#777}
+#over textarea{width:100%;height:120px;font-size:11px;font-family:ui-monospace,monospace;user-select:text;-webkit-user-select:text}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <div id="bar"><div id="gold">0<small>G</small></div><div id="slots"></div><div id="clock">2:00</div></div>
+  <div id="goal"><div id="goalTop"><span id="goalName"></span><span id="goalCost"></span></div><div id="goalBar"><div id="goalBag"></div><div id="goalHave"></div></div><div id="goalHint"></div></div>
+</div>
+<div id="banner"></div>
+<button id="buy"></button>
+<div id="over"></div>
+<script>
+/*<MODEL>*/
+// ===== MINIATURE WORLD 4.4 灰色の箱 G2：ゲームの進行（描画に依存しない。tools/g2-check.mjs からも同じものを動かす） =====
+// 数値は docs/spec-ver4.4.md の「付録A：G2 の数値」と同じ。変えるときは設計書も直す。
+const CFG = {
+  version: "4.4-G2-r1",
+  duration: 120,
+  world: { x0: -6, x1: 6, y0: 0, y1: 17.6 },
+  port: { x: 0, y: 8.8, r: 1.3 },             // 納品口。画面中央の1か所で全素材を受ける
+  start: { x: 0, y: 7.2 },
+  speed: 5.5, body: 0.35,
+  bag: 12,                                    // 袋に入る素材の数（納品シュートを買うまで）
+  value: { wood: 1, metal: 3, cloth: 3 },     // 素材1個を納品したときの G（納品した瞬間に商品に変わる）
+  pick: 0.9, pickSpeed: 12,                   // 歩いて拾える距離／拾った素材が飛ぶ速さ
+  deliverTime: 0.5,                           // 納品口の中で、袋いっぱいを納めきる秒数
+  stopSpeed: 0.35,                            // 実際の動きがこの割合より遅いとき「立ち止まっている」
+  // 木材：木にぶつかる（または立ち止まる）と叩く。どの斧でも一振りで倒れる
+  trees: { cols: 8, rows: 5, dx: 1.4, dy: 1.3, x0: -4.9, y0: 1.0, regrow: 4.0, body: 0.42, yield: 2, drop: 0.45 },
+  // n＝一振りで倒れる本数の上限／r＝届く範囲／iv＝振りの間隔／hs＝叩いた瞬間に足が止まる秒数
+  // chips＝1本あたりの破片／chipCap＝一振りの破片の上限／shake＝画面揺れ（幅390の画面でのpx）と長さ（秒）
+  axes: [
+    { name: "小さな斧", n: 1, r: 1.15, iv: 0.50, hs: 0.10, chips: 6, chipCap: 6, shake: 1, shakeT: 0.06, size: 1.0 },
+    { name: "大型の斧", n: 4, r: 2.0, iv: 0.50, hs: 0.14, chips: 10, chipCap: 40, shake: 4, shakeT: 0.12, size: 1.7 },
+  ],
+  // 機械部品：留め具（接合部）を決まった順に外すと、塊が落ちる
+  machines: { at: [[-4.5, 10.7], [-2.1, 10.7], [-4.5, 13.1], [-2.1, 13.1]], body: 0.7, jr: 1.05, joints: 3, reach: 0.75, time: 0.25, yield: 12, throw: 2.2, regrow: 6.0 },   // 塊は3つに割れて、留め具のあいだの3方向へ転がる
+  // 布：走り抜けると刈れる（止まると刈れない）。width＝刈れる幅（裁断ばさみ／巻取工具）
+  cloth: { cols: 7, rows: 7, dx: 0.6, dy: 0.6, x0: 1.5, y0: 9.9, regrow: 3.5, yield: 1, minSpeed: 0.6, width: [0.5, 1.4] },
+  magnetSpeed: 16,                            // 磁力工具：素材が主人公へ飛んでくる速さ
+  chuteRate: 40,                              // 納品シュート：1秒に納品できる数
+  queue: [                                    // 購入列（6段階・固定順）。価格は等比（比1.8、5G単位に丸め）
+    { no: "①", name: "大型の斧", cost: 25, target: 12, desc: "一振りで4本まで切れる", got: "一振りで4本まで切れる" },
+    { no: "②", name: "解体工具", cost: 45, target: 28, desc: "機械部品が取れるようになる（左上）", got: "機械部品が取れる（左上）" },
+    { no: "③", name: "磁力工具", cost: 80, target: 45, desc: "切った素材が飛んでくる（全素材）", got: "切った素材が飛んでくる" },
+    { no: "④", name: "納品シュート", cost: 145, target: 62, desc: "その場から納品できる（全素材）", got: "その場から納品できる" },
+    { no: "⑤", name: "裁断ばさみ", cost: 260, target: 80, desc: "布が取れるようになる（右上）", got: "布が取れる（右上）" },
+    { no: "⑥", name: "巻取工具", cost: 470, target: 98, desc: "布をまとめて広く刈れる", got: "布を広く刈れる" },
+  ],
+  // 最後の対象：巨大機関車。布の飾り（旗）＝走り抜ける／金属の車輪＝留め具を順に外す／木の車体＝叩く
+  loco: {
+    openAt: 105,                              // 105秒で解禁（購入の進み具合によらない）
+    wall: 14.5, front: 15.9,
+    flags: { n: 8, x0: -4.2, dx: 1.2, y: 15.0 },
+    wheels: { xs: [-3, 0, 3], joints: 2, jx: 0.8, jy: 0.45, time: 0.4 },
+    panels: { xs: [-3, 0, 3], y: 16.5, hp: 3 },
+  },
+  minNoInput: 0.3, minNoResult: 1.0,          // ログに残す区間の最短（秒）
+};
+const DT = 1 / 60, KINDS = ["wood", "metal", "cloth"], KNAME = { wood: "木材", metal: "機械部品", cloth: "布" };
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+// 留め具の位置：1番は手前（納品口の側）、そこから反時計回り
+const jointPos = (m, k) => { const a = -Math.PI / 2 + (k * 2 * Math.PI) / CFG.machines.joints; return { x: m.x + CFG.machines.jr * Math.cos(a), y: m.y + CFG.machines.jr * Math.sin(a) }; };
+const wheelJoint = (w, k) => ({ x: w.x + (k ? CFG.loco.wheels.jx : -CFG.loco.wheels.jx), y: CFG.loco.front - CFG.loco.wheels.jy });
+
+class Game {
+  constructor() {
+    const T = CFG.trees, C = CFG.cloth, L = CFG.loco;
+    this.t = 0; this.over = false;
+    this.p = { x: CFG.start.x, y: CFG.start.y, fx: 0, fy: 1, cd: 0.2, freeze: 0, swingAt: -9, moved: 0 };
+    this.qi = 0; this.gold = 0; this.spent = 0;
+    this.bag = { wood: 0, metal: 0, cloth: 0 }; this.incoming = 0; this.dAcc = 0; this.dRate = 0; this.delivering = false;
+    this.trees = [];
+    for (let j = 0; j < T.rows; j++) for (let i = 0; i < T.cols; i++) this.trees.push({ x: +(T.x0 + i * T.dx).toFixed(2), y: +(T.y0 + j * T.dy).toFixed(2), alive: true, at: -9, back: 0, fx: 0, fy: 1 });
+    this.machines = CFG.machines.at.map(([x, y]) => ({ x, y, alive: true, j: 0, prog: 0, at: -9, back: 0 }));
+    this.tiles = [];
+    for (let j = 0; j < C.rows; j++) for (let i = 0; i < C.cols; i++) this.tiles.push({ x: +(C.x0 + i * C.dx).toFixed(2), y: +(C.y0 + j * C.dy).toFixed(2), alive: true, at: -9, back: 0 });
+    this.piles = [];                                           // 素材の山。fly＝主人公へ飛んでいる途中
+    this.loco = {
+      open: false, done: false,
+      flags: Array.from({ length: L.flags.n }, (_, i) => ({ kind: "flag", x: +(L.flags.x0 + i * L.flags.dx).toFixed(2), y: L.flags.y, alive: true })),
+      wheels: L.wheels.xs.map((x) => ({ kind: "wheel", x, y: L.front, alive: true, j: 0, prog: 0 })),
+      panels: L.panels.xs.map((x) => ({ kind: "panel", x, y: L.panels.y, alive: true, hp: L.panels.hp })),
+    };
+    this.events = []; this.lastResult = 0; this.open = {}; this.fullNow = null;
+    const m0 = () => ({ cut: 0, delivered: 0, firstAt: null, inBag: 0, onGround: 0, flying: 0, lost: 0 });
+    this.log = {
+      version: CFG.version, duration: CFG.duration, who: "", startedAt: "", endedAt: "", endT: 0,
+      buys: [],                                              // 各購入の発生時刻
+      per10: Array.from({ length: Math.ceil(CFG.duration / 10) }, (_, k) => ({ from: k * 10, g: 0, wood: 0, metal: 0, cloth: 0 })),   // 10秒ごと：売上Gと、素材ごとの採集量
+      mat: { wood: m0(), metal: m0(), cloth: m0() },         // 素材ごと：採集量・納品量・終了時の残り・消えた数
+      lost: 0,                                               // 消えた素材の数（採集量 − 納品 − 袋 − 地面 − 飛行中）
+      full: [],                                              // 袋が満杯だった区間と、そのあいだに切った量
+      loco: { openAt: null, firstAt: null, parts: [], total: L.flags.n + L.wheels.xs.length + L.panels.xs.length, doneAt: null },
+      noInput: [], noResult: [],
+      sold: 0,
+    };
+  }
+  has(i) { return this.qi > i; }
+  get axeLv() { return this.has(0) ? 1 : 0; }
+  get axe() { return CFG.axes[this.axeLv]; }
+  get canMetal() { return this.has(1); }
+  get magnet() { return this.has(2); }
+  get chute() { return this.has(3); }
+  get canCloth() { return this.has(4); }
+  get winder() { return this.has(5); }
+  get cutWidth() { return CFG.cloth.width[this.winder ? 1 : 0]; }
+  get load() { return this.bag.wood + this.bag.metal + this.bag.cloth; }
+  get cap() { return this.chute ? Infinity : CFG.bag; }
+  get room() { return this.cap - this.load - this.incoming; }
+  get g() { return this.gold - this.spent; }
+  get bagValue() { return this.bag.wood * CFG.value.wood + this.bag.metal * CFG.value.metal + this.bag.cloth * CFG.value.cloth; }
+  get next() { return CFG.queue[this.qi] || null; }
+  get canBuy() { const n = this.next; return !this.over && !!n && this.g >= n.cost; }
+  // いまやること（画面の行動表示もボットも、この1つだけに従う）
+  // "buy"＝買う／"port"＝納品口へ／"loco"＝機関車へ／"new:metal"・"new:cloth"＝あたらしい素材へ／null＝採集
+  get todo() {
+    if (this.canBuy) return "buy";
+    if (!this.chute) {
+      if (this.load >= this.cap || (this.delivering && this.load > 0)) return "port";
+      const n = this.next;
+      if (n && this.load > 0 && this.g + this.bagValue >= n.cost) return "port";
+    }
+    if (this.loco.open && !this.loco.done) return "loco";
+    if (this.canCloth && this.log.mat.cloth.firstAt == null) return "new:cloth";
+    if (this.canMetal && this.log.mat.metal.firstAt == null) return "new:metal";
+    return null;
+  }
+  mark(name, on) {
+    const o = this.open[name];
+    if (on && !o) this.open[name] = { from: +this.t.toFixed(2) };
+    if (!on && o) { delete this.open[name]; o.len = +(this.t - o.from).toFixed(2); if (o.len >= CFG.minNoInput) this.log[name].push(o); }
+  }
+  result() {
+    const gap = this.t - this.lastResult;
+    if (gap >= CFG.minNoResult) this.log.noResult.push({ from: +this.lastResult.toFixed(2), len: +gap.toFixed(2) });
+    this.lastResult = this.t;
+  }
+  get k10() { return Math.min(this.log.per10.length - 1, Math.floor(this.t / 10)); }
+  buy() {
+    if (!this.canBuy) return false;
+    const q = this.next; this.spent += q.cost; this.qi++;
+    this.log.buys.push({ no: q.no, name: q.name, cost: q.cost, t: +this.t.toFixed(2), target: q.target });
+    this.events.push({ type: "buy", q, i: this.qi - 1 });
+    this.result();
+    return true;
+  }
+  // 採集：素材はその場に山として落ちる。袋が満杯でも切れる。山は消えない
+  harvest(kind, n, x, y, from) {
+    const m = this.log.mat[kind]; m.cut += n; if (m.firstAt == null) m.firstAt = +this.t.toFixed(2);
+    this.log.per10[this.k10][kind] += n;
+    if (this.fullNow) this.fullNow.cut += n;
+    const near = this.piles.find((o) => !o.fly && o.kind === kind && Math.hypot(o.x - x, o.y - y) < 0.25);
+    if (near) near.n += n; else this.piles.push({ x, y, kind, n, fly: false, born: this.t, sx: from ? from.x : x, sy: from ? from.y : y });
+    this.result();
+  }
+  part(o) {
+    const L = this.loco, G = this.log.loco;
+    o.alive = false; G.parts.push({ kind: o.kind, t: +this.t.toFixed(2) });
+    this.events.push({ type: "part", o }); this.result();
+    if (![...L.flags, ...L.wheels, ...L.panels].some((q) => q.alive)) { L.done = true; G.doneAt = +this.t.toFixed(2); this.events.push({ type: "collapse" }); this.finish(); }
+  }
+  touchLoco() { if (this.log.loco.firstAt == null) this.log.loco.firstAt = +this.t.toFixed(2); }
+  step(inp) {
+    if (this.over) return;
+    const p = this.p, A = this.axe, T = CFG.trees, M = CFG.machines, C = CFG.cloth, L = this.loco, LC = CFG.loco;
+    this.t += DT;
+    this.mark("noInput", !inp.down && !inp.tap);
+    if (inp.tap) this.buy();
+    if (!L.open && this.t >= LC.openAt) { L.open = true; this.log.loco.openAt = +this.t.toFixed(2); this.events.push({ type: "open" }); }
+    // 歩く
+    const ox = p.x, oy = p.y, mag = Math.hypot(inp.x, inp.y);
+    if (p.freeze > 0) p.freeze -= DT;
+    else if (mag > 0.05) {
+      const m = Math.min(1, mag);
+      p.x += (inp.x / mag) * m * CFG.speed * DT; p.y += (inp.y / mag) * m * CFG.speed * DT;
+      p.fx = inp.x / mag; p.fy = inp.y / mag;
+    }
+    let contact = false;
+    for (const c of this.trees) {
+      if (!c.alive) { if (this.t >= c.back) { c.alive = true; c.at = this.t; } continue; }
+      const d = dist(p, c), min = CFG.body + T.body;
+      if (d < min && d > 1e-4) { p.x += ((p.x - c.x) / d) * (min - d); p.y += ((p.y - c.y) / d) * (min - d); contact = true; }
+    }
+    for (const m of this.machines) {
+      if (!m.alive) { if (this.t >= m.back) { m.alive = true; m.j = 0; m.prog = 0; m.at = this.t; } continue; }
+      const d = dist(p, m), min = CFG.body + M.body;
+      if (d < min && d > 1e-4) { p.x += ((p.x - m.x) / d) * (min - d); p.y += ((p.y - m.y) / d) * (min - d); }
+    }
+    const top = (L.open ? LC.front : LC.wall) - CFG.body;
+    if (p.y > top) { p.y = top; if (L.open) contact = true; }
+    p.x = Math.max(CFG.world.x0 + CFG.body, Math.min(CFG.world.x1 - CFG.body, p.x));
+    p.y = Math.max(CFG.world.y0 + CFG.body, p.y);
+    p.moved = Math.hypot(p.x - ox, p.y - oy) / DT / CFG.speed;
+    const stopped = p.moved < CFG.stopSpeed, running = p.moved >= C.minSpeed;
+    // 木材：木にぶつかるか、立ち止まっているときに叩く
+    p.cd -= DT;
+    if (p.cd <= 0 && (contact || stopped)) {
+      let c = this.trees.filter((o) => o.alive && dist(p, o) <= A.r);
+      if (L.open) c = c.concat(L.panels.filter((o) => o.alive && dist(p, o) <= A.r));
+      const hit = c.sort((a, b) => dist(p, a) - dist(p, b)).slice(0, A.n);
+      if (hit.length) {
+        p.cd = A.iv; p.freeze = A.hs; p.swingAt = this.t;
+        const d0 = dist(p, hit[0]) || 1; p.fx = (hit[0].x - p.x) / d0; p.fy = (hit[0].y - p.y) / d0;
+        for (const o of hit) {
+          const d = dist(p, o) || 1; o.fx = (o.x - p.x) / d; o.fy = (o.y - p.y) / d;
+          if (o.kind === "panel") { this.touchLoco(); o.hp--; o.hitAt = this.t; if (o.hp <= 0) this.part(o); }
+          else { o.alive = false; o.at = this.t; o.back = this.t + T.regrow; o.lv = this.axeLv; this.harvest("wood", T.yield, +(o.x - o.fx * T.drop).toFixed(2), +(o.y - o.fy * T.drop).toFixed(2), o); }   // 木材は、木の手前（主人公の側）に落ちる
+        }
+        this.events.push({ type: "hit", hit, axe: this.axeLv });
+        this.result();
+        if (this.over) return;
+      }
+    }
+    // 機械部品：光っている留め具に近づくと外れる。全部外すと塊が落ちる
+    if (this.canMetal) for (const m of this.machines) {
+      if (!m.alive) continue;
+      const j = jointPos(m, m.j);
+      if (dist(p, j) < M.reach) {
+        m.prog += DT / M.time;
+        if (m.prog >= 1) {
+          m.prog = 0; m.j++; this.events.push({ type: "joint", x: j.x, y: j.y, k: m.j, last: m.j >= M.joints }); this.result();
+          if (m.j >= M.joints) {
+            m.alive = false; m.at = this.t; m.back = this.t + M.regrow;
+            for (let i = 0; i < 3; i++) {
+              const a = -Math.PI / 6 + (i * 2 * Math.PI) / 3, W = CFG.world;
+              this.harvest("metal", M.yield / 3, +Math.max(W.x0 + 0.5, Math.min(W.x1 - 0.5, m.x + M.throw * Math.cos(a))).toFixed(2), +Math.min(LC.wall - 0.5, m.y + M.throw * Math.sin(a)).toFixed(2), m);
+            }
+            this.events.push({ type: "chunk", x: m.x, y: m.y });
+          }
+        }
+      } else m.prog = Math.max(0, m.prog - DT);
+    }
+    // 布：走り抜けると刈れる
+    if (this.canCloth && running) {
+      const w = this.cutWidth, cut = [];
+      for (const c of this.tiles) {
+        if (c.alive && Math.abs(c.x - p.x) < w && Math.abs(c.y - p.y) < w && dist(p, c) < w) { c.alive = false; c.at = this.t; c.back = this.t + C.regrow; this.harvest("cloth", C.yield, c.x, c.y); cut.push(c); }
+      }
+      if (cut.length) this.events.push({ type: "snip", cut });
+    }
+    for (const c of this.tiles) if (!c.alive && this.t >= c.back) { c.alive = true; c.at = this.t; }
+    // 巨大機関車：3つの道具で解体する
+    if (L.open && !L.done) {
+      if (this.canCloth && running) for (const f of L.flags) if (f.alive && dist(p, f) < Math.max(0.7, this.cutWidth)) { this.touchLoco(); this.part(f); if (this.over) return; }
+      if (this.canMetal) for (const w of L.wheels) {
+        if (!w.alive) continue;
+        const j = wheelJoint(w, w.j);
+        if (dist(p, j) < M.reach) {
+          this.touchLoco(); w.prog += DT / LC.wheels.time;
+          if (w.prog >= 1) { w.prog = 0; w.j++; this.events.push({ type: "joint", x: j.x, y: j.y, k: w.j, last: w.j >= LC.wheels.joints }); this.result(); if (w.j >= LC.wheels.joints) { this.part(w); if (this.over) return; } }
+        } else w.prog = Math.max(0, w.prog - DT);
+      }
+    }
+    // 素材の山：袋に空きがあれば、近くの山（磁力工具があれば全部の山）が主人公へ飛ぶ
+    if (this.room > 0) for (const o of this.piles) {
+      if (o.fly || this.room <= 0) continue;
+      if (this.magnet || dist(p, o) < CFG.pick) {
+        const take = Math.min(o.n, this.room);
+        if (take < o.n) { o.n -= take; this.piles.push({ x: o.x, y: o.y, kind: o.kind, n: take, fly: true, mag: this.magnet }); }
+        else { o.fly = true; o.mag = this.magnet; }
+        this.incoming += take;
+      }
+    }
+    for (const o of this.piles) {
+      if (!o.fly) continue;
+      const d = dist(p, o), v = (o.mag ? CFG.magnetSpeed : CFG.pickSpeed) * DT;
+      if (d <= Math.max(0.3, v)) { this.bag[o.kind] += o.n; this.incoming -= o.n; this.events.push({ type: "pick", kind: o.kind, n: o.n, mag: o.mag }); o.n = 0; }
+      else { o.x += ((p.x - o.x) / d) * v; o.y += ((p.y - o.y) / d) * v; }
+    }
+    this.piles = this.piles.filter((o) => o.n > 0);
+    // 満杯：なった瞬間から空きができるまでと、そのあいだに切った量
+    if (!this.fullNow && !this.chute && this.load >= this.cap) { this.fullNow = { t: +this.t.toFixed(2), len: 0, cut: 0 }; this.events.push({ type: "full" }); }
+    if (this.fullNow && (this.chute || this.load < this.cap)) { this.fullNow.len = +(this.t - this.fullNow.t).toFixed(2); this.log.full.push(this.fullNow); this.fullNow = null; }
+    // 納品：納品口の中（納品シュートがあればどこからでも）。納めた瞬間に商品＝Gになる
+    const inPort = dist(p, CFG.port) < CFG.port.r;
+    if ((inPort || this.chute) && this.load > 0) {
+      if (!this.delivering) { this.delivering = true; this.dAcc = 0; }
+      this.dRate = inPort ? Math.max(CFG.chuteRate, CFG.bag / CFG.deliverTime) : CFG.chuteRate;
+      this.dAcc += this.dRate * DT;
+      while (this.dAcc >= 1 && this.load > 0) {
+        this.dAcc -= 1;
+        const kind = this.bag.wood ? "wood" : this.bag.metal ? "metal" : "cloth";
+        this.bag[kind]--; this.log.mat[kind].delivered++; this.gold += CFG.value[kind]; this.log.per10[this.k10].g += CFG.value[kind];
+        this.events.push({ type: "deliver", kind, far: !inPort }); this.result();
+      }
+    } else { this.delivering = false; this.dAcc = 0; }
+    if (this.t >= CFG.duration - 1e-9) this.finish();
+  }
+  finish() {
+    if (this.over) return;
+    this.over = true; if (this.t > CFG.duration) this.t = CFG.duration;
+    this.mark("noInput", false);
+    if (this.fullNow) { this.fullNow.len = +(this.t - this.fullNow.t).toFixed(2); this.log.full.push(this.fullNow); this.fullNow = null; }
+    const gap = this.t - this.lastResult; if (gap >= CFG.minNoResult) this.log.noResult.push({ from: +this.lastResult.toFixed(2), len: +gap.toFixed(2) });
+    // 消えた素材の数：切った数から、納品・袋・地面・飛行中を引いた残り（仕組み上は0のはず。0でなければ不具合）
+    let lost = 0;
+    for (const k of KINDS) {
+      const m = this.log.mat[k];
+      m.inBag = this.bag[k]; m.onGround = this.piles.filter((o) => !o.fly && o.kind === k).reduce((s, o) => s + o.n, 0); m.flying = this.piles.filter((o) => o.fly && o.kind === k).reduce((s, o) => s + o.n, 0);
+      m.lost = m.cut - m.delivered - m.inBag - m.onGround - m.flying; lost += Math.abs(m.lost);
+    }
+    this.log.lost = lost; this.log.endT = +this.t.toFixed(2); this.log.sold = this.gold;
+    this.events.push({ type: "over" });
+  }
+}
+// ログから、合格条件に対応する数字を取り出す（結果画面と tools/g2-check.mjs の両方で使う）
+function summarize(log) {
+  const max = (a, f) => a.reduce((m, o) => Math.max(m, f(o)), 0), sum = (a, f) => a.reduce((m, o) => m + f(o), 0);
+  const cut = sum(KINDS, (k) => log.mat[k].cut), delivered = sum(KINDS, (k) => log.mat[k].delivered);
+  const firsts = KINDS.map((k) => log.mat[k].firstAt);
+  return {
+    buyTimes: log.buys.map((b) => `${b.no} ${b.t.toFixed(1)}秒（めやす 約${b.target}秒）`),
+    buyT: CFG.queue.map((q, i) => (log.buys[i] ? log.buys[i].t : null)),
+    firstAt: { wood: log.mat.wood.firstAt, metal: log.mat.metal.firstAt, cloth: log.mat.cloth.firstAt },
+    all3At: firsts.every((v) => v != null) ? Math.max(...firsts) : null,
+    locoOpenAt: log.loco.openAt, locoFirstAt: log.loco.firstAt, locoParts: log.loco.parts.length, locoTotal: log.loco.total, locoDoneAt: log.loco.doneAt,
+    cut, delivered, rate: cut ? +((100 * delivered) / cut).toFixed(1) : null,
+    rateBy: Object.fromEntries(KINDS.map((k) => [k, log.mat[k].cut ? +((100 * log.mat[k].delivered) / log.mat[k].cut).toFixed(1) : null])),
+    left: { bag: sum(KINDS, (k) => log.mat[k].inBag), ground: sum(KINDS, (k) => log.mat[k].onGround), flying: sum(KINDS, (k) => log.mat[k].flying) },
+    lost: log.lost,
+    gps: log.per10.map((o) => (o.from >= log.endT ? null : +(o.g / Math.min(10, log.endT - o.from)).toFixed(1))),   // 途中で終わった区切りは、実際の長さで割る。終了後の区切りは null
+    fullCount: log.full.length, fullSum: +sum(log.full, (o) => o.len).toFixed(1), fullCut: sum(log.full, (o) => o.cut),
+    noInputMax: +max(log.noInput, (o) => o.len).toFixed(2), noResultMax: +max(log.noResult, (o) => o.len).toFixed(2),
+    sold: log.sold, endT: log.endT,
+  };
+}
+/*</MODEL>*/
+/*<BOT>*/
+// ---- 自動プレイ（自己確認用。?bot=fast|normal|slow|veryslow）。人ではない ----
+function makeBot(kind, seed, planStr) {
+  const P = { fast: { react: 0.2, pause: 0, wob: 0.05 }, normal: { react: 0.5, pause: 0.12, wob: 0.2 }, slow: { react: 0.8, pause: 0.25, wob: 0.3 }, veryslow: { react: 1.2, pause: 0.4, wob: 0.4 } }[kind] || { react: 0.5, pause: 0.12, wob: 0.2 };
+  const plan = (planStr || "wwmmmcc").split("").map((c) => ({ w: "wood", m: "metal", c: "cloth" })[c]);   // 購入の段階ごとに、どの素材を取りにいくか
+  let s = seed || 1; const rnd = () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  let tgt = null, tgtAt = -9, mac = null, pauseUntil = 0, think = 0, buyAt = null, portAt = null, lift = 0, wob = 0, dir = { x: 0, y: 1 };
+  return (g) => {
+    const p = g.p, t = g.t, A = g.axe, L = g.loco; let tap = false, to = null;
+    if (g.canBuy) { if (buyAt == null) buyAt = t + P.react * (0.7 + rnd() * 0.8); if (t >= buyAt) { tap = true; buyAt = null; lift = t + 0.25; } } else buyAt = null;   // 気づいて、指を離して、ボタンを押す
+    if (t >= think) { think = t + 0.5; wob = (rnd() - 0.5) * 2 * P.wob; if (rnd() < P.pause) pauseUntil = t + 0.4 + rnd() * 0.8; }                               // ときどき迷って手が止まる
+    if (t < lift || t < pauseUntil) return { x: 0, y: 0, down: false, tap };
+    const want = g.todo === "port" || (g.todo === "buy" && !g.chute && g.load >= g.cap);
+    if (want) { if (portAt == null) portAt = t + P.react * (0.6 + rnd() * 0.8); } else portAt = null;                                                           // 満杯や「納めれば買える」に気づくまでの遅れ
+    if (want && t >= portAt) to = { x: CFG.port.x, y: CFG.port.y };
+    if (!to && L.open && !L.done) {                                                                                                                              // 機関車：できる部位から
+      const near = (a) => a.reduce((b, o) => (!b || dist(p, o) < dist(p, b) ? o : b), null);
+      const f = g.canCloth ? near(L.flags.filter((o) => o.alive)) : null, w = g.canMetal ? near(L.wheels.filter((o) => o.alive)) : null, pn = near(L.panels.filter((o) => o.alive));
+      if (f) to = { x: f.x + (p.x <= f.x ? 0.6 : -0.6), y: f.y }; else if (w) to = wheelJoint(w, w.j); else if (pn) to = { x: pn.x, y: pn.y };
+    }
+    if (!to && !g.magnet && g.room > 0) {                                                                                                                        // 落ちている素材（磁力工具の前は歩いて拾う）
+      let best = null, bs = 2.6; for (const o of g.piles) if (!o.fly) { const d = dist(p, o); if (d < bs) { bs = d; best = o; } }
+      if (best) to = best;
+    }
+    if (!to) {
+      let m = plan[Math.min(g.qi, plan.length - 1)]; if (m === "cloth" && !g.canCloth) m = "metal"; if (m === "metal" && !g.canMetal) m = "wood";
+      if (m === "wood") {
+        if (!tgt || !tgt.alive || t - tgtAt > 0.4) {
+          let best = null, bs = 1e9;
+          for (const c of g.trees) if (c.alive) { const near = A.n > 1 ? g.trees.filter((o) => o.alive && dist(o, c) <= A.r * 0.75).length : 1, sc = dist(p, c) + (CFG.port.y - c.y) * 0.2 - near * 0.5; if (sc < bs) { bs = sc; best = c; } }
+          tgt = best; tgtAt = t;
+        }
+        to = tgt;
+      } else if (m === "metal") {
+        if (!mac || !mac.alive) mac = g.machines.filter((o) => o.alive).reduce((b, o) => (!b || dist(p, o) < dist(p, b) ? o : b), null);
+        to = mac ? jointPos(mac, mac.j) : { x: -3.3, y: 11.9 };
+      } else {
+        let best = null, bs = 1e9;
+        for (const c of g.tiles) if (c.alive) { const d = dist(p, c); if (d < 0.4) continue; const sc = d - 0.8 * (((c.x - p.x) / d) * dir.x + ((c.y - p.y) / d) * dir.y); if (sc < bs) { bs = sc; best = c; } }   // 足もとの布は走れば刈れるので、少し先をねらう
+        to = best || { x: p.x < 3.3 ? 5.1 : 1.5, y: p.y < 11.7 ? 13.5 : 9.9 };                                                                                    // 刈りつくしたら、反対の角へ走り続ける
+      }
+    }
+    if (!to) return { x: 0, y: 0, down: true, tap };
+    const dx = to.x - p.x, dy = to.y - p.y, m = Math.hypot(dx, dy);
+    if (m < 0.05) return { x: 0, y: 0, down: true, tap };
+    dir = { x: dx / m, y: dy / m };
+    const c = Math.cos(wob), sn = Math.sin(wob);
+    return { x: (dx / m) * c - (dy / m) * sn, y: (dx / m) * sn + (dy / m) * c, down: true, tap };
+  };
+}
+/*</BOT>*/
+
+// ===== ここから下は画面（描画・音・入力・結果表示） =====
+const Q = new URLSearchParams(location.search), $ = (id) => document.getElementById(id);
+const cv = $("c"), cx = cv.getContext("2d");
+let W = 0, H = 0, S = 30, OX = 0, OY = 0, DPR = 1;
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 3); W = window.innerWidth; H = window.innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  const top = 118, bottom = 10, padTop = 0.9, padBot = 0.15, ww = CFG.world.x1 - CFG.world.x0 + 0.5, wh = CFG.world.y1 - CFG.world.y0 + padTop + padBot;   // padTop＝機関車の高さのぶん。購入ボタンは買えるときだけ、画面の下に重ねて出す
+  S = Math.min(W / ww, (H - top - bottom) / wh); OX = W / 2; OY = top + (H - top - bottom - wh * S) / 2 + (CFG.world.y1 + padTop) * S;
+}
+addEventListener("resize", resize); resize();
+const sx = (x) => OX + x * S, sy = (y) => OY - y * S;
+const COL = { wood: ["#b98a4e", "#8c6534"], metal: ["#73838f", "#4f5d68"], cloth: ["#9a78d0", "#6e4fa8"] };
+
+// ---- 音（Web Audio。合成音だけ。最初のタップで有効になる） ----
+let AC = null, master = null, noiseBuf = null;
+function audioOn() {
+  try {
+    if (!AC) {
+      const K = window.AudioContext || window.webkitAudioContext; if (!K) return;
+      AC = new K(); master = AC.createGain(); master.gain.value = 0.5; master.connect(AC.destination);
+      noiseBuf = AC.createBuffer(1, AC.sampleRate * 0.4, AC.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (AC.state !== "running") AC.resume();
+  } catch (e) {}
+}
+const jit = () => 1 + (Math.random() * 2 - 1) * 0.06;   // 同じ音が続くとき高さを±6%ずらす
+function tone(f, dur, vol, type = "sine", to = 0, when = 0) {
+  if (!AC) return; const t = AC.currentTime + when, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, vol, freq, q = 1, type = "bandpass") {
+  if (!AC) return; const t = AC.currentTime, s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  s.buffer = noiseBuf; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  s.connect(f); f.connect(g); g.connect(master); s.start(t); s.stop(t + dur + 0.02);
+}
+const sndAt = {};
+const often = (name, gap) => { if (clockReal - (sndAt[name] || -9) < gap) return false; sndAt[name] = clockReal; return true; };   // 同じ音を鳴らしすぎない
+const SND = {
+  hit(lv) {
+    const j = jit();
+    noise(0.06, 0.5, 2400 * j, 0.8, "highpass"); tone(190 * j, 0.09, 0.5, "triangle", 90);                         // 小さな斧：乾いた打撃1層
+    if (lv >= 1) { noise(0.14, 0.45, 1100 * j, 1.5); tone(110 * j, 0.2, 0.65, "sine", 50); tone(70 * j, 0.25, 0.5, "sine", 40); }   // 大型の斧：＋木の割れる音と低音
+  },
+  joint(k) { if (!often("joint", 0.04)) return; tone(520 * Math.pow(1.19, k), 0.05, 0.3, "square"); noise(0.04, 0.3, 3200, 2); },                    // 留め具：外すたびに音が上がる
+  chunk() { tone(90, 0.3, 0.7, "sine", 45); noise(0.25, 0.5, 700, 0.8); tone(1240 * jit(), 0.25, 0.14, "triangle"); tone(1860 * jit(), 0.2, 0.08, "triangle"); },   // 塊が落ちる：金属音
+  snip(n) { if (!often("snip", 0.05)) return; noise(0.05, 0.3 + Math.min(0.3, n * 0.08), 5200 * jit(), 2.5, "highpass"); tone(1500 * jit(), 0.03, 0.08, "square"); },   // 布：はさみ
+  pick(mag) { if (!often("pick", 0.06)) return; tone((mag ? 980 : 760) * jit(), 0.05, 0.1, "sine", mag ? 1500 : 0); },
+  deliver(k) { if (!often("deliver", 0.05)) return; tone(700 * Math.pow(1.04, Math.min(k, 24)), 0.07, 0.14, "square"); },
+  buy() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, 0.28, "triangle", 0, i * 0.07)); tone(131, 0.5, 0.4, "sine", 0, 0); },
+  full() { tone(220, 0.12, 0.3, "square"); tone(165, 0.18, 0.3, "square", 0, 0.13); },
+  open() { [392, 523, 392, 523].forEach((f, i) => tone(f, 0.18, 0.3, "square", 0, i * 0.16)); },
+  part(kind) { tone(80, 0.35, 0.7, "sine", 40); noise(0.3, 0.55, kind === "wheel" ? 900 : kind === "flag" ? 4000 : 500, 0.7); if (kind === "wheel") tone(1480, 0.3, 0.15, "triangle"); },
+  collapse() { tone(60, 1.1, 0.9, "sine", 28); noise(0.4, 0.8, 300, 0.5); setTimeout(() => { noise(0.4, 0.7, 800, 0.6); [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.4, 0.25, "triangle", 0, i * 0.08)); }, 220); },
+  over() { [784, 659, 523].forEach((f, i) => tone(f, 0.3, 0.25, "triangle", 0, i * 0.12)); },
+};
+
+// ---- 入力：画面のどこでもドラッグで歩く。買うのは下のボタン1回 ----
+const stick = { id: null, x0: 0, y0: 0, x: 0, y: 0, vx: 0, vy: 0 };
+let tapBuy = false, started = false, running = false, game = null, bot = null;
+cv.addEventListener("pointerdown", (e) => { e.preventDefault(); audioOn(); if (stick.id != null) return; stick.id = e.pointerId; stick.x0 = stick.x = e.clientX; stick.y0 = stick.y = e.clientY; stick.vx = stick.vy = 0; if (running && !started) begin(); });
+cv.addEventListener("pointermove", (e) => {
+  if (e.pointerId !== stick.id) return; e.preventDefault(); stick.x = e.clientX; stick.y = e.clientY;
+  let dx = stick.x - stick.x0, dy = stick.y - stick.y0, m = Math.hypot(dx, dy), R = 44;
+  if (m > R) { stick.x0 += (dx / m) * (m - R); stick.y0 += (dy / m) * (m - R); dx = stick.x - stick.x0; dy = stick.y - stick.y0; m = R; }   // 指を大きく動かしたら、スティックの中心がついてくる
+  stick.vx = m < 8 ? 0 : dx / R; stick.vy = m < 8 ? 0 : -dy / R;
+});
+const up = (e) => { if (e.pointerId === stick.id) { stick.id = null; stick.vx = stick.vy = 0; } };
+cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
+$("buy").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); audioOn(); tapBuy = true; });
+document.addEventListener("touchmove", (e) => { if (!$("over").contains(e.target)) e.preventDefault(); }, { passive: false });
+document.addEventListener("gesturestart", (e) => e.preventDefault());
+const keys = {};
+addEventListener("keydown", (e) => { if (e.code === "Space" || e.code === "Enter") tapBuy = true; keys[e.code] = 1; if (running && !started) begin(); });
+addEventListener("keyup", (e) => { keys[e.code] = 0; });
+
+// ---- 演出の状態 ----
+let parts = [], pops = [], rings = [], flies = [], shake = { a: 0, t: 0, d: 1 }, bagPulse = 0, goodsPulse = 0, delRun = 0, delAt = -9, bannerUntil = 0, toolPulse = 0, clockReal = 0, popG = 0, popAt = 0, snipAt = -9, flash = 0;
+function chips(x, y, n, col, v0 = 4, dir = null, size = 0.1) {
+  for (let i = 0; i < n; i++) { const a = dir == null ? Math.random() * 6.28 : dir + (Math.random() - 0.5) * 2.2, v = v0 * (0.5 + Math.random()); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0, life: 0.3 + Math.random() * 0.3, s: size * (0.7 + Math.random() * 0.8), c: col }); }
+  if (parts.length > 300) parts.splice(0, parts.length - 300);                                   // 破片は同時300個まで
+}
+function quake(a, d) { shake.a = Math.min(16, shake.a * Math.max(0, 1 - shake.t / shake.d) + a); shake.t = 0; shake.d = d; }
+function say(big, small, sec = 1.2) { $("banner").innerHTML = `${big}<small>${small}</small>`; $("banner").classList.add("on"); bannerUntil = clockReal + sec; }
+function fx(e) {
+  const p = game.p;
+  if (e.type === "hit") {
+    const A = CFG.axes[e.axe]; SND.hit(e.axe);
+    const per = Math.min(A.chips, Math.floor(A.chipCap / e.hit.length));
+    for (const c of e.hit) chips(c.x, c.kind === "panel" ? CFG.loco.front + 0.2 : c.y, per, c.kind === "panel" ? COL.wood[1] : "#77776f", 3 + 3 * A.size, Math.atan2(c.fy, c.fx), 0.08 + 0.05 * A.size);
+    quake(A.shake, A.shakeT);
+    if (e.axe >= 1) rings.push({ x: p.x, y: p.y, r: A.r, t: 0, life: 0.25 });
+  }
+  if (e.type === "joint") { SND.joint(e.k); chips(e.x, e.y, 8, "#e07a1f", 4, null, 0.08); if (e.last) quake(2, 0.08); }
+  if (e.type === "chunk") { SND.chunk(); chips(e.x, e.y, 26, COL.metal[1], 6, null, 0.14); quake(5, 0.16); }
+  if (e.type === "snip") { SND.snip(e.cut.length); snipAt = clockReal; for (const c of e.cut.slice(0, 6)) chips(c.x, c.y, 3, COL.cloth[0], 3, null, 0.09); }
+  if (e.type === "pick") { bagPulse = 1; SND.pick(e.mag); }
+  if (e.type === "deliver") {
+    delRun = clockReal - delAt < 0.25 ? delRun + 1 : 0; delAt = clockReal; SND.deliver(delRun); goodsPulse = 1;
+    if (flies.length < 60) flies.push({ x0: p.x, y0: p.y, x1: CFG.port.x + (Math.random() - 0.5) * 0.6, y1: CFG.port.y + (Math.random() - 0.5) * 0.4, t: 0, life: e.far ? 0.35 : 0.18, kind: e.kind, far: e.far });
+    popG += CFG.value[e.kind];
+  }
+  if (e.type === "buy") {
+    SND.buy(); toolPulse = 1; say(`${e.q.no} ${e.q.name}`, e.q.got);
+    chips(p.x, p.y, 40, "#e07a1f", 7, null, 0.12); quake(5, 0.2);
+  }
+  if (e.type === "full") SND.full();
+  if (e.type === "open") { SND.open(); say("巨大機関車を解体！", "奥へ！ 3つの道具でバラバラに", 2.0); flash = 1; }
+  if (e.type === "part") { const o = e.o; SND.part(o.kind); chips(o.x, o.kind === "panel" ? CFG.loco.front + 0.3 : o.y, o.kind === "flag" ? 16 : 60, o.kind === "flag" ? COL.cloth[0] : o.kind === "wheel" ? COL.metal[1] : COL.wood[0], 8, null, 0.16); quake(o.kind === "flag" ? 3 : 9, 0.22); }
+  if (e.type === "collapse") { SND.collapse(); for (let i = 0; i < 10; i++) chips(-4.5 + i, CFG.loco.front + 0.6, 30, [COL.wood[0], COL.metal[1], COL.cloth[0], "#555"][i % 4], 11, null, 0.2); quake(16, 0.8); say("解体完了！", "巨大機関車がバラバラになった", 2); flash = 1; }
+  if (e.type === "over" && !game.loco.done) SND.over();
+}
+
+// ---- 描画（灰色の箱だけ。素材は色つきのアイコン） ----
+function box(x, y, w, h, top, side, lift = 0.25) {            // 上から見た箱：上面と手前の面
+  const X = sx(x - w / 2), Y = sy(y + h / 2) - lift * S, ww = w * S, hh = h * S;
+  cx.fillStyle = "rgba(0,0,0,.13)"; cx.fillRect(X + 3, sy(y + h / 2) + 3, ww, hh);
+  cx.fillStyle = side; cx.fillRect(X, Y + hh, ww, lift * S);
+  cx.fillStyle = top; cx.fillRect(X, Y, ww, hh);
+}
+function icon(kind, X, Y, s) {                                // 素材のアイコン：木材＝茶色の角材／機械部品＝灰色のナット／布＝紫のひし形
+  if (kind === "wood") { cx.fillStyle = COL.wood[0]; cx.fillRect(X - s * 0.6, Y - s * 0.35, s * 1.2, s * 0.7); cx.fillStyle = COL.wood[1]; cx.fillRect(X + s * 0.32, Y - s * 0.35, s * 0.28, s * 0.7); }
+  else if (kind === "metal") { cx.fillStyle = COL.metal[0]; cx.beginPath(); cx.arc(X, Y, s * 0.52, 0, 6.3); cx.fill(); cx.fillStyle = "#dfe5ea"; cx.beginPath(); cx.arc(X, Y, s * 0.2, 0, 6.3); cx.fill(); }
+  else { cx.fillStyle = COL.cloth[0]; cx.beginPath(); cx.moveTo(X, Y - s * 0.62); cx.lineTo(X + s * 0.62, Y); cx.lineTo(X, Y + s * 0.62); cx.lineTo(X - s * 0.62, Y); cx.closePath(); cx.fill(); }
+}
+const OFF = [[0, 0], [0.22, 0.1], [-0.2, 0.12], [0.05, -0.2], [-0.18, -0.14], [0.26, -0.12], [0, 0.26], [-0.3, 0]];
+function label(text, x, y, col = "#555", size = 12, align = "center") { cx.fillStyle = col; cx.font = `700 ${size}px sans-serif`; cx.textAlign = align; cx.fillText(text, sx(x), sy(y)); }
+function arrowTo(t) {
+  const p = game.p, d = dist(p, t) || 1, ux = (t.x - p.x) / d, uy = (t.y - p.y) / d, ph = (clockReal * 2) % 1;
+  if (d < 1.2) return;
+  for (let i = 0; i < 3; i++) {
+    const o = 1.0 + (i + ph) * 0.55; if (o > d) break;
+    const X = sx(p.x + ux * o), Y = sy(p.y + uy * o), a = Math.atan2(-uy, ux);
+    cx.save(); cx.translate(X, Y); cx.rotate(a); cx.globalAlpha = 1 - (i + ph) / 3.2; cx.fillStyle = "#e07a1f"; cx.beginPath(); cx.moveTo(13, 0); cx.lineTo(-7, -11); cx.lineTo(-2, 0); cx.lineTo(-7, 11); cx.closePath(); cx.fill(); cx.restore();
+  }
+  cx.globalAlpha = 1;
+}
+function locoTarget(g) {                                       // 機関車で、いま手を付けられる部位（旗 → 車輪 → 車体）
+  const L = g.loco, p = g.p, near = (a) => a.reduce((b, o) => (!b || dist(p, o) < dist(p, b) ? o : b), null);
+  const f = g.canCloth ? near(L.flags.filter((o) => o.alive)) : null, w = g.canMetal ? near(L.wheels.filter((o) => o.alive)) : null, pn = near(L.panels.filter((o) => o.alive));
+  return f || (w ? wheelJoint(w, w.j) : null) || (pn ? { x: pn.x, y: CFG.loco.front - 0.3 } : null);
+}
+function draw(dtv) {
+  cx.setTransform(DPR, 0, 0, DPR, 0, 0); cx.clearRect(0, 0, W, H);
+  cx.save();
+  if (shake.t < shake.d) { const k = shake.a * (1 - shake.t / shake.d) * (W / 390); cx.translate((Math.random() * 2 - 1) * k, (Math.random() * 2 - 1) * k); }
+  const g = game, p = g.p, A = g.axe, wo = CFG.world, L = g.loco, LC = CFG.loco, M = CFG.machines, todo = g.over ? null : g.todo;
+  cx.fillStyle = "#ecece9"; cx.fillRect(sx(wo.x0), sy(wo.y1), (wo.x1 - wo.x0) * S, (wo.y1 - wo.y0) * S);
+  // 3つの場所（木材／機械部品／布）
+  cx.fillStyle = "#e4e1da"; cx.fillRect(sx(wo.x0), sy(6.95), (wo.x1 - wo.x0) * S, 6.95 * S);
+  cx.fillStyle = g.canMetal ? "#dfe3e6" : "#e6e6e3"; cx.fillRect(sx(wo.x0), sy(14.3), 5.0 * S, 4.75 * S);
+  cx.fillStyle = g.canCloth ? "#e6e0f0" : "#e6e6e3"; cx.fillRect(sx(1.0), sy(14.3), 5.0 * S, 4.75 * S);
+  label("木材", wo.x0 + 0.15, 0.12, "#7a5a2e", 12, "left");
+  label(g.canMetal ? "機械部品" : "機械部品（②で取れる）", wo.x0 + 0.15, 9.7, g.canMetal ? "#4f5d68" : "#999", 12, "left");
+  label(g.canCloth ? "布" : "布（⑤で取れる）", wo.x1 - 0.15, 9.3, g.canCloth ? "#6e4fa8" : "#999", 12, "right");
+  // 納品口（画面中央の1か所）と、納品でできた商品の山（10G／100G／1,000G の箱に繰り上がる）
+  const P = CFG.port, hot = todo === "port";
+  cx.fillStyle = hot ? "#f6d7b3" : "#d2d2ce"; cx.beginPath(); cx.arc(sx(P.x), sy(P.y), P.r * S, 0, 6.3); cx.fill();
+  cx.strokeStyle = hot ? "#e07a1f" : "#9a9a95"; cx.lineWidth = hot ? 3 : 2; cx.setLineDash([6, 5]); cx.stroke(); cx.setLineDash([]);
+  cx.fillStyle = "#3a3a38"; cx.beginPath(); cx.ellipse(sx(P.x), sy(P.y), 0.62 * S, 0.4 * S, 0, 0, 6.3); cx.fill();
+  cx.fillStyle = "#6f6f6a"; cx.beginPath(); cx.ellipse(sx(P.x), sy(P.y) - 2, 0.62 * S, 0.4 * S, 0, 3.14, 6.3); cx.fill();
+  label("納品口", P.x, P.y - 1.05, "#444", 13);
+  const tot = g.gold, big = Math.floor(tot / 1000), mid = Math.floor((tot % 1000) / 100), small = Math.floor((tot % 100) / 10), ps = 1 + 0.15 * goodsPulse;
+  let px = -5.75;
+  const stack = (n, w, top, side) => { for (let i = 0; i < n; i += 5) { for (let r = Math.min(5, n - i) - 1; r >= 0; r--) box(px + w / 2, 7.5 + r * w * 0.5, w * ps, w * 0.46 * ps, top, side, w * 0.35); px += w + 0.08; } };
+  stack(mid, 0.56, "#e9b06c", "#b77d3b"); stack(small, 0.32, "#f0c58f", "#c79a5f");
+  px = 1.9; stack(big, 0.95, "#dc8a35", "#9c5010");
+  // 布：走り抜けると刈れる
+  for (const c of g.tiles) {
+    const X = sx(c.x), Y = sy(c.y);
+    if (c.alive) { const k = Math.min(1, (g.t - c.at) / 0.3), h = 0.5 * (0.2 + 0.8 * k) * S; cx.fillStyle = g.canCloth ? COL.cloth[1] : "#bdb8c6"; cx.fillRect(X - 0.2 * S, Y - h + 0.12 * S, 0.4 * S, h); cx.fillStyle = g.canCloth ? COL.cloth[0] : "#cfcbd6"; cx.fillRect(X - 0.2 * S, Y - h + 0.12 * S, 0.4 * S, h * 0.55); }
+    else { cx.fillStyle = "#cfcbd6"; cx.fillRect(X - 0.2 * S, Y + 0.06 * S, 0.4 * S, 0.06 * S); }
+  }
+  // 機械：留め具（接合部）を順に外すと、塊が落ちる
+  for (const m of g.machines) {
+    if (!m.alive) { const k = Math.min(1, (g.t - m.at) / M.regrow); cx.strokeStyle = "#c2c2bd"; cx.lineWidth = 2; cx.setLineDash([4, 4]); cx.strokeRect(sx(m.x - 0.6), sy(m.y + 0.6), 1.2 * S, 1.2 * S); cx.setLineDash([]); cx.fillStyle = "#c2c2bd"; cx.fillRect(sx(m.x - 0.6), sy(m.y - 0.6) - 1.2 * S * k, 1.2 * S, 1.2 * S * k * 0.999); continue; }
+    for (let k = m.j; k < M.joints; k++) { const j = jointPos(m, k); cx.strokeStyle = "#8a8a85"; cx.lineWidth = 0.16 * S; cx.beginPath(); cx.moveTo(sx(m.x), sy(m.y) - 0.3 * S); cx.lineTo(sx(j.x), sy(j.y)); cx.stroke(); }
+    box(m.x, m.y, 1.25, 1.25, g.canMetal ? COL.metal[0] : "#a9a9a4", g.canMetal ? COL.metal[1] : "#82827d", 0.45);
+    for (let k = m.j; k < M.joints; k++) {
+      const j = jointPos(m, k), act = g.canMetal && k === m.j, X = sx(j.x), Y = sy(j.y), r = (act ? 0.3 + 0.04 * Math.sin(clockReal * 10) : 0.22) * S;
+      cx.fillStyle = act ? "#e07a1f" : g.canMetal ? "#555" : "#9a9a95"; cx.beginPath(); cx.arc(X, Y, r, 0, 6.3); cx.fill();
+      cx.fillStyle = "#fff"; cx.font = `800 ${Math.round(r * 1.1)}px sans-serif`; cx.textAlign = "center"; cx.fillText(String(k + 1), X, Y + r * 0.4);
+      if (act && m.prog > 0) { cx.strokeStyle = "#222"; cx.lineWidth = 4; cx.beginPath(); cx.arc(X, Y, r + 4, -1.57, -1.57 + 6.28 * m.prog); cx.stroke(); }
+    }
+  }
+  // 木：ぶつかると叩く。倒れるときは斧から外向きに0.25秒
+  for (const c of g.trees) {
+    if (c.alive) { const k = Math.min(1, (g.t - c.at) / 0.25), s = 0.62 * (0.3 + 0.7 * k) * (k < 1 ? 1 + 0.25 * Math.sin(k * 3.14) : 1); box(c.x, c.y, s, s, "#9c9c97", "#73736f", 0.5 * k + 0.05); }
+    else {
+      const k = Math.min(1, Math.max(0, (g.t - c.at - CFG.axes[c.lv || 0].hs * 0.5) / 0.25)); if (k >= 1) { cx.fillStyle = "#d3cfc6"; cx.fillRect(sx(c.x) - 3, sy(c.y) - 3, 6, 6); continue; }
+      cx.globalAlpha = 1 - k * 0.8; const len = 0.62 + k * 1.1; cx.save(); cx.translate(sx(c.x), sy(c.y)); cx.rotate(Math.atan2(-c.fy, c.fx)); cx.fillStyle = "#8a8a85"; cx.fillRect(0, -0.26 * S, len * S, 0.52 * S); cx.restore(); cx.globalAlpha = 1;
+    }
+  }
+  // 地面の素材の山（消えない）
+  for (const o of g.piles) if (!o.fly) {
+    const k = Math.min(1, (g.t - o.born) / 0.25), x = o.sx + (o.x - o.sx) * k, y = o.sy + (o.y - o.sy) * k + Math.sin(k * 3.14) * 0.6, s = 0.25 * S * (1 + Math.min(0.7, o.n / 30));
+    for (let i = Math.min(8, o.n) - 1; i >= 0; i--) icon(o.kind, sx(x + OFF[i][0] * 1.1), sy(y + OFF[i][1] * 1.1), s);
+  }
+  // 巨大機関車（最後の対象）：木の車体・金属の車輪・布の飾り
+  if (!L.done) {
+    box(0, 16.75, 9.4, 1.5, "#5a5a57", "#3e3e3c", 0.5);
+    box(-3.6, 16.9, 1.2, 0.9, "#474745", "#333", 0.8);
+    for (const o of L.panels) if (o.alive) { const hurt = 1 - o.hp / LC.panels.hp, jig = g.t - (o.hitAt || -9) < 0.12 ? 3 : 0; cx.save(); cx.translate((Math.random() - 0.5) * jig, 0); box(o.x, 16.6, 2.3, 1.0, COL.wood[0], COL.wood[1], 0.62); cx.strokeStyle = "#5c4424"; cx.lineWidth = 2; for (let i = 0; i < Math.round(hurt * 6); i++) { const X = sx(o.x - 0.9 + i * 0.36), Y = sy(17.0) - 0.62 * S; cx.beginPath(); cx.moveTo(X, Y); cx.lineTo(X + 6, Y + 0.45 * S); cx.lineTo(X - 3, Y + 0.9 * S); cx.stroke(); } cx.restore(); }
+    for (const o of L.wheels) if (o.alive) {
+      const X = sx(o.x), Y = sy(LC.front);
+      cx.fillStyle = COL.metal[1]; cx.beginPath(); cx.arc(X, Y, 0.62 * S, 0, 6.3); cx.fill(); cx.fillStyle = COL.metal[0]; cx.beginPath(); cx.arc(X, Y - 3, 0.62 * S, 0, 6.3); cx.fill(); cx.fillStyle = "#dfe5ea"; cx.beginPath(); cx.arc(X, Y - 3, 0.18 * S, 0, 6.3); cx.fill();
+      for (let k = o.j; k < LC.wheels.joints; k++) {
+        const j = wheelJoint(o, k), act = L.open && g.canMetal && k === o.j, r = (act ? 0.28 + 0.04 * Math.sin(clockReal * 10) : 0.2) * S;
+        cx.fillStyle = act ? "#e07a1f" : "#555"; cx.beginPath(); cx.arc(sx(j.x), sy(j.y), r, 0, 6.3); cx.fill();
+        if (act && o.prog > 0) { cx.strokeStyle = "#222"; cx.lineWidth = 4; cx.beginPath(); cx.arc(sx(j.x), sy(j.y), r + 4, -1.57, -1.57 + 6.28 * o.prog); cx.stroke(); }
+      }
+    }
+    cx.strokeStyle = "#777"; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(sx(-4.8), sy(LC.flags.y + 0.3)); cx.lineTo(sx(4.8), sy(LC.flags.y + 0.3)); cx.stroke();
+    for (const o of L.flags) if (o.alive) { const X = sx(o.x), Y = sy(o.y + 0.3); cx.fillStyle = COL.cloth[0]; cx.beginPath(); cx.moveTo(X - 0.32 * S, Y); cx.lineTo(X + 0.32 * S, Y); cx.lineTo(X, Y + 0.62 * S); cx.closePath(); cx.fill(); }
+    if (!L.open) {
+      cx.fillStyle = "rgba(180,200,215,.45)"; cx.fillRect(sx(wo.x0), sy(wo.y1), (wo.x1 - wo.x0) * S, (wo.y1 - LC.wall) * S);
+      cx.strokeStyle = "#8aa0b0"; cx.lineWidth = 3; cx.beginPath(); cx.moveTo(sx(wo.x0), sy(LC.wall)); cx.lineTo(sx(wo.x1), sy(LC.wall)); cx.stroke();
+      label("さいごの対象：巨大機関車（のこり0:15から解体）", 0, LC.wall + 0.12, "#4d6474", 12);
+    } else {
+      if (!g.canMetal && L.wheels.some((o) => o.alive)) label("車輪は②が必要", 0, LC.front - 0.95, "#b3261e", 11);
+      if (!g.canCloth && L.flags.some((o) => o.alive)) label("旗は⑤が必要", 3.6, LC.flags.y - 0.45, "#b3261e", 11);
+    }
+  }
+  // 飛んでくる素材（拾った／磁力工具で引き寄せた）と、納品口へ飛ぶ素材
+  for (const o of g.piles) if (o.fly) { if (o.mag) { cx.strokeStyle = "rgba(224,122,31,.35)"; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(sx(o.x), sy(o.y)); cx.lineTo(sx(o.x + (o.x - p.x) * 0.12), sy(o.y + (o.y - p.y) * 0.12)); cx.stroke(); } icon(o.kind, sx(o.x), sy(o.y) - 0.3 * S, 0.26 * S * (1 + Math.min(0.6, o.n / 12))); }
+  for (const f of flies) { const k = f.t / f.life, x = f.x0 + (f.x1 - f.x0) * k, y = f.y0 + (f.y1 - f.y0) * k + Math.sin(k * 3.14) * (f.far ? 1.6 : 0.5); icon(f.kind, sx(x), sy(y), 0.24 * S); }
+  // 大型の斧の届く範囲
+  for (const r of rings) { const k = r.t / r.life; cx.strokeStyle = `rgba(60,60,60,${0.5 * (1 - k)})`; cx.lineWidth = 4 * (1 - k) + 1; cx.beginPath(); cx.arc(sx(r.x), sy(r.y), r.r * S * (0.3 + 0.7 * k), 0, 6.3); cx.stroke(); }
+  // 磁力工具：主人公のまわりに輪
+  if (g.magnet) { cx.strokeStyle = "rgba(224,122,31,.55)"; cx.lineWidth = 2; cx.setLineDash([5, 6]); cx.lineDashOffset = -clockReal * 30; cx.beginPath(); cx.arc(sx(p.x), sy(p.y), (0.95 + 0.25 * bagPulse) * S, 0, 6.3); cx.stroke(); cx.setLineDash([]); }
+  // 巻取工具：刈れる幅
+  if (g.winder && clockReal - snipAt < 0.2) { cx.strokeStyle = "rgba(110,79,168,.5)"; cx.lineWidth = 3; cx.beginPath(); cx.arc(sx(p.x), sy(p.y), g.cutWidth * S, 0, 6.3); cx.stroke(); }
+  // 主人公と袋：所持は文字ではなく、袋の大きさと素材アイコンで見せる。満杯で袋が赤くなる
+  const inBag = g.load + g.incoming, fill = g.chute ? Math.min(1, inBag / CFG.bag) * 0.5 : Math.min(1, inBag / CFG.bag), full = !g.chute && g.load >= g.cap;
+  const bs = (0.5 + 0.5 * fill) * (1 + 0.18 * bagPulse), bx = p.x - p.fx * 0.5, by = p.y - p.fy * 0.5, blink = full && Math.floor(clockReal * 6) % 2 === 0;
+  box(bx, by, bs, bs, full ? (blink ? "#e2493c" : "#c6352a") : "#c9c9c4", full ? "#9c261d" : "#9a9a95", 0.28 + 0.3 * fill);
+  if (g.chute) { cx.fillStyle = "#e07a1f"; cx.fillRect(sx(bx) - 0.12 * S, sy(by) - (0.28 + 0.3 * fill) * S - 0.45 * S, 0.24 * S, 0.5 * S); cx.fillStyle = "#9c5010"; cx.fillRect(sx(bx) - 0.2 * S, sy(by) - (0.28 + 0.3 * fill) * S - 0.5 * S, 0.4 * S, 0.12 * S); }
+  const list = []; for (const k of KINDS) for (let i = 0; i < g.bag[k] && list.length < 12; i++) list.push(k);
+  const is = 0.27 * S, cols = 4, lift = (0.28 + 0.3 * fill) * S;
+  for (let i = 0; i < list.length; i++) { const r = Math.floor(i / cols), c = i % cols, n = Math.min(cols, list.length - r * cols); icon(list[i], sx(bx) + (c - (n - 1) / 2) * is * 1.05, sy(by) - lift - r * is * 0.8 + (g.chute ? -0.1 * S : 0), is); }
+  if (full) for (let i = 0; i < 3; i++) { const a = clockReal * 4 + i * 2.1; icon(list[i * 4] || "wood", sx(bx + Math.cos(a) * bs * 0.75), sy(by + Math.sin(a) * bs * 0.55) - lift, is * 0.9); }
+  box(p.x, p.y, 0.6, 0.6, "#3f6fb5", "#2b4f85", 0.55);
+  // 斧（大型の斧で大きくなる）
+  const since = g.t - p.swingAt, held = p.freeze > 0, sw = since < 0.18 ? (held ? 0.55 : Math.min(1, since / 0.18)) : 1, base = Math.atan2(-p.fy, p.fx), ang = base + (since < 0.18 ? (sw - 0.55) * 2.6 : 0.5), al = (0.55 + 0.45 * A.size) * (1 + 0.5 * toolPulse);
+  cx.save(); cx.translate(sx(p.x), sy(p.y) - 0.5 * S); cx.rotate(ang);
+  cx.fillStyle = "#555"; cx.fillRect(0, -0.05 * S, al * S, 0.1 * S);
+  cx.fillStyle = g.axeLv ? "#333" : "#666"; cx.fillRect(al * S * 0.62, -0.26 * A.size * S, al * S * 0.38, 0.4 * A.size * S);
+  if (since < 0.18 && g.axeLv >= 1) { cx.strokeStyle = "rgba(40,40,40,.35)"; cx.lineWidth = 3 * A.size; cx.beginPath(); cx.arc(0, 0, al * S, -1.2, 0.3); cx.stroke(); }
+  cx.restore();
+  // 裁断ばさみ：走っているあいだ、前に刃が出る
+  if (g.canCloth && p.moved >= CFG.cloth.minSpeed) { const o = clockReal - snipAt < 0.12 ? 0.15 : 0.45; cx.strokeStyle = COL.cloth[1]; cx.lineWidth = 3; for (const s of [-1, 1]) { cx.beginPath(); cx.moveTo(sx(p.x + p.fx * 0.3), sy(p.y + p.fy * 0.3) - 0.4 * S); cx.lineTo(sx(p.x + p.fx * 1.0 - p.fy * o * s), sy(p.y + p.fy * 1.0 + p.fx * o * s) - 0.4 * S); cx.stroke(); } }
+  // 破片
+  for (const q of parts) { const k = q.t / q.life; cx.globalAlpha = 1 - k; cx.fillStyle = q.c || "#77776f"; cx.fillRect(sx(q.x) - q.s * S / 2, sy(q.y) - q.s * S / 2, q.s * S, q.s * S); } cx.globalAlpha = 1;
+  // 行動の表示は1つだけ：矢印（買えるときは下のボタンだけを出す）
+  if (todo === "port") { if (dist(p, P) > P.r) arrowTo(P); }
+  else if (todo === "loco") { const t = locoTarget(g); if (t) arrowTo(t); }
+  else if (todo === "new:metal") arrowTo(jointPos(g.machines[1], g.machines[1].j));
+  else if (todo === "new:cloth") arrowTo({ x: 3.3, y: 10.2 });
+  // 数字（納品して増えたG）
+  for (const q of pops) { const k = q.t / q.life; cx.globalAlpha = 1 - k * k; cx.font = `800 ${q.size}px sans-serif`; cx.textAlign = "center"; cx.lineWidth = 3; cx.strokeStyle = "#fff"; cx.strokeText(q.text, sx(q.x), sy(q.y + k * 0.9)); cx.fillStyle = q.color; cx.fillText(q.text, sx(q.x), sy(q.y + k * 0.9)); } cx.globalAlpha = 1;
+  if (flash > 0) { cx.fillStyle = `rgba(255,255,255,${0.7 * flash})`; cx.fillRect(sx(wo.x0), sy(wo.y1), (wo.x1 - wo.x0) * S, (wo.y1 - wo.y0) * S); }
+  cx.restore();
+  // スティック
+  if (stick.id != null) { cx.strokeStyle = "rgba(0,0,0,.25)"; cx.lineWidth = 2; cx.beginPath(); cx.arc(stick.x0, stick.y0, 44, 0, 6.3); cx.stroke(); cx.fillStyle = "rgba(0,0,0,.25)"; cx.beginPath(); cx.arc(stick.x, stick.y, 18, 0, 6.3); cx.fill(); }
+  if (!started && running) { cx.fillStyle = "rgba(0,0,0,.65)"; cx.font = "800 20px sans-serif"; cx.textAlign = "center"; cx.lineWidth = 4; cx.strokeStyle = "#fff"; cx.strokeText("画面をドラッグすると始まります", W / 2, sy(7.2) + 46); cx.fillText("画面をドラッグすると始まります", W / 2, sy(7.2) + 46); }
+  // 演出の時間を進める
+  if (popG > 0 && clockReal - popAt > 0.3) { pops.push({ x: P.x + (Math.random() - 0.5) * 0.8, y: P.y + 0.7, text: "+" + popG + "G", t: 0, life: 0.7, size: 15 + Math.min(14, popG / 6), color: "#9c5010" }); popG = 0; popAt = clockReal; }
+  for (const a of [parts, pops, rings, flies]) for (const q of a) { q.t += dtv; if (q.vx != null) { q.x += q.vx * dtv; q.y += q.vy * dtv; q.vx *= 0.9; q.vy *= 0.9; } }
+  parts = parts.filter((q) => q.t < q.life); pops = pops.filter((q) => q.t < q.life); rings = rings.filter((q) => q.t < q.life); flies = flies.filter((q) => q.t < q.life);
+  shake.t += dtv; bagPulse = Math.max(0, bagPulse - dtv / 0.12); goodsPulse = Math.max(0, goodsPulse - dtv / 0.12); toolPulse = Math.max(0, toolPulse - dtv / 0.5); flash = Math.max(0, flash - dtv / 0.4);
+}
+const LOCOHINT = "旗は走り抜ける・車輪は留め具・車体は叩く";
+function hud() {
+  const g = game, n = g.next, L = g.loco, left = Math.max(0, CFG.duration - g.t), secs = Math.ceil(left - 1e-6), todo = g.todo, full = !g.chute && g.load >= g.cap;
+  $("gold").firstChild.nodeValue = g.g; $("clock").textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  const sl = $("slots").children; for (let i = 0; i < sl.length; i++) sl[i].classList.toggle("on", g.has(i));
+  if (L.open) {
+    const done = g.log.loco.parts.length, tot = g.log.loco.total;
+    $("goalName").textContent = "さいごの対象：巨大機関車"; $("goalCost").textContent = `${done} / ${tot}`;
+    $("goalHave").style.width = (done / tot) * 100 + "%"; $("goalBag").style.width = "0%";
+    $("goalHint").textContent = g.canBuy ? `買える！ ${n.no} ${n.name}（下のボタン）` : LOCOHINT; $("goal").classList.toggle("ready", g.canBuy);
+  } else if (n) {
+    $("goalName").textContent = `つぎ：${n.no} ${n.name}`; $("goalCost").textContent = `${Math.min(g.g, n.cost)} / ${n.cost}G`;
+    $("goalHave").style.width = Math.min(100, (g.g / n.cost) * 100) + "%"; $("goalBag").style.width = Math.min(100, ((g.g + g.bagValue) / n.cost) * 100) + "%";
+    $("goalHint").textContent = g.canBuy ? "買える！ 下のボタンを押す" : todo === "port" ? (full ? "袋がいっぱい。まん中の納品口へ" : "まん中の納品口で納めれば買える")
+      : todo === "new:metal" ? "機械部品（左上）：光る留め具に、番号の順に近づく" : todo === "new:cloth" ? "布（右上）：止まらずに走り抜ける" : `買うと：${n.desc}`;
+    $("goal").classList.toggle("ready", g.canBuy || (todo === "port" && !full));
+  } else {
+    $("goalName").textContent = "購入はすべて完了"; $("goalCost").textContent = `${g.g}G`; $("goalHave").style.width = "100%"; $("goalBag").style.width = "0%";
+    $("goalHint").textContent = todo === "new:cloth" ? "布（右上）：止まらずに走り抜ける" : "のこり0:15から、奥の巨大機関車を解体"; $("goal").classList.remove("ready");
+  }
+  if (n) $("buy").textContent = `${n.no} ${n.name}を買う（${n.cost}G）`;
+  $("buy").classList.toggle("on", g.canBuy);
+  if (clockReal > bannerUntil) $("banner").classList.remove("on");
+}
+
+// ---- 進行 ----
+let acc = 0, last = 0;
+const SPEED = Math.max(1, +Q.get("speed") || 1);
+function newGame() {
+  game = new Game(); game.log.who = Q.get("bot") ? "bot:" + Q.get("bot") : "人"; parts = []; pops = []; rings = []; flies = []; started = false; running = true; acc = 0; tapBuy = false; popG = 0; flash = 0;
+  bot = Q.get("bot") ? makeBot(Q.get("bot"), +Q.get("seed") || 1, Q.get("plan") || "") : null;
+  $("over").hidden = true; $("banner").classList.remove("on"); hud();
+  if (bot) begin();
+}
+function begin() { started = true; game.log.startedAt = new Date().toISOString(); }
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dtv = Math.min(0.05, (now - last) / 1000 || 0); last = now; clockReal += dtv;
+  if (!game) return;
+  if (running && started) {
+    acc += dtv * SPEED; let n = 0;
+    while (acc >= DT && n++ < 600 && !game.over) {
+      acc -= DT;
+      let inp;
+      if (bot) inp = bot(game);
+      else {
+        const kx = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0), ky = (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0);
+        inp = { x: stick.vx + kx, y: stick.vy + ky, down: stick.id != null || !!kx || !!ky, tap: tapBuy };
+      }
+      tapBuy = false; game.step(inp);
+      for (const e of game.events) fx(e); game.events.length = 0;
+    }
+    if (game.over) { running = false; game.log.endedAt = new Date().toISOString(); setTimeout(showResult, SPEED > 1 ? 0 : game.loco.done ? 2200 : 900); }
+  }
+  draw(dtv); hud();
+}
+
+// ---- 結果とログ ----
+const KEY = "mw44-g2-logs";
+function showResult() {
+  const log = game.log, s = summarize(log), sec = (v) => (v == null ? "—" : v.toFixed(1) + "秒");
+  try { const all = JSON.parse(localStorage.getItem(KEY) || "[]"); all.push(log); localStorage.setItem(KEY, JSON.stringify(all.slice(-20))); } catch (e) {}
+  window.__g2 = { log, summary: s, done: true };
+  const mark = (ok) => (ok == null ? '<span class="na">測れず</span>' : ok ? '<span class="ok">届いた</span>' : '<span class="ng">届かず</span>');
+  const reach = s.all3At != null && s.locoFirstAt != null;
+  const rows = [
+    ["各購入の時刻", s.buyTimes.join("<br>") || "購入なし"],
+    ["3素材を初めて取った時刻", KINDS.map((k) => `${KNAME[k]} ${sec(s.firstAt[k])}`).join("<br>")],
+    ["巨大機関車", `解禁 ${sec(s.locoOpenAt)}／着手 ${sec(s.locoFirstAt)}<br>壊した部位 ${s.locoParts} / ${s.locoTotal}／解体完了 ${sec(s.locoDoneAt)}`],
+    ["120秒以内に3素材を取って機関車に着手", `${reach ? `3素材 ${sec(s.all3At)}・着手 ${sec(s.locoFirstAt)}` : "できなかった"}　${mark(reach)}`],
+    ["消えた素材の数<br>（条件：0個）", `${s.lost} 個　${mark(s.lost === 0)}<br><span class="na">切った数 − 納品 − 袋 − 地面 − 飛行中</span>`],
+    ["通常素材の納品率<br>（条件：80%以上）", `${s.rate == null ? "—" : s.rate + "%"}（切った ${s.cut}・納品 ${s.delivered}）　${mark(s.rate == null ? null : s.rate >= 80)}<br>終了時の残り：袋 ${s.left.bag}・地面 ${s.left.ground}・飛行中 ${s.left.flying}`],
+    ["10秒ごとの G/秒", s.gps.map((v) => (v == null ? "—" : v)).join(" ／ ")],
+    ["袋が満杯だった時間", `${s.fullCount} 回・合計 ${s.fullSum}秒・そのあいだに切った数 ${s.fullCut}`],
+    ["入力のない時間／手ごたえのない時間", `最長 ${s.noInputMax}秒／最長 ${s.noResultMax}秒`],
+    ["売上", `${s.sold}G`],
+    ["終了時刻", `${s.endT.toFixed(1)}秒（${log.endedAt.slice(11, 19)} UTC）`],
+  ];
+  const mt = KINDS.map((k) => { const m = log.mat[k]; return `<tr><th>${KNAME[k]}</th><td>${m.cut}</td><td>${m.delivered}</td><td>${s.rateBy[k] == null ? "—" : s.rateBy[k] + "%"}</td><td>${m.lost}</td></tr>`; }).join("");
+  const o = $("over"); o.hidden = false; o.scrollTop = 0;
+  o.innerHTML = `<h1>G2 の結果（${CFG.version}）</h1><p>「届いた／届かず」は記録からの機械的な目安です。合否は監査とオーナーが決めます。「変化を3つ以上挙げられるか」は記録では測れません。</p>
+  <table>${rows.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join("")}</table>
+  <table class="m"><tr><th>素材</th><th>採集量</th><th>納品量</th><th>納品率</th><th>消えた数</th></tr>${mt}</table>
+  <button id="again">もう一度</button><button id="copy" class="sub">ログをコピー</button><button id="clear" class="sub">保存したログを消す</button>
+  <p id="copied"></p><p>下の文字が今回のログです。コピーできないときは、ここを長押しして全選択してください。この端末には直近20回ぶんを保存しています。</p>
+  <textarea id="logtext" readonly></textarea>`;
+  $("logtext").value = JSON.stringify(log);
+  $("again").onclick = () => { audioOn(); newGame(); };
+  $("copy").onclick = async () => { const ta = $("logtext"); let ok = false; try { await navigator.clipboard.writeText(ta.value); ok = true; } catch (e) { try { ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); ok = document.execCommand("copy"); } catch (e2) {} } $("copied").textContent = ok ? "コピーしました。" : "コピーできませんでした。下の文字を長押しして選んでください。"; };
+  $("clear").onclick = () => { try { localStorage.removeItem(KEY); } catch (e) {} $("copied").textContent = "保存したログを消しました。"; };
+}
+function showStart() {
+  const o = $("over"); o.hidden = false;
+  o.innerHTML = `<h1>MINIATURE WORLD 4.4　灰色の箱 G2</h1>
+  <p>120秒の試作です（${CFG.version}）。絵は箱だけで、音は仮のものです。主人公は1人。道具を買うたびに、できることが変わります。</p>
+  <table>
+  <tr><th>歩く</th><td>画面のどこでもドラッグ</td></tr>
+  <tr><th>木材</th><td>木にぶつかると、止まって叩きます</td></tr>
+  <tr><th>機械部品<br>（②を買うと）</th><td>光っている留め具に、番号の順に近づくと外れます。全部外すと塊が落ちます</td></tr>
+  <tr><th>布<br>（⑤を買うと）</th><td>止まらずに走り抜けると刈れます</td></tr>
+  <tr><th>納品</th><td>画面のまん中の「納品口」の輪に入ると、袋の中身がGになります。袋がいっぱいでも切れます。切った素材はその場に残り、消えません</td></tr>
+  <tr><th>買う</th><td>買える額になると下にボタンが出ます。どこにいても1回押せば買えます</td></tr>
+  <tr><th>さいご</th><td>のこり0:15から、奥の巨大機関車を解体します</td></tr>
+  </table>
+  <p>終わると結果とログが出ます。音が出ます（iPhone は消音スイッチを切ってください）。</p>
+  <button id="go">はじめる</button>`;
+  $("go").onclick = () => { audioOn(); newGame(); };
+}
+$("slots").innerHTML = CFG.queue.map((q, i) => `<span>${i + 1}</span>`).join("");
+if (Q.get("bot")) newGame(); else { game = new Game(); showStart(); }
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
